@@ -1,0 +1,4 @@
+test-gallery/
+*.png
+!data/**/*.png
+__pycache__/

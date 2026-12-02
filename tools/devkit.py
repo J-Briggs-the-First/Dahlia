@@ -1,0 +1,837 @@
+#!/usr/bin/env python3
+"""Dahlia DevKit — small helpers for working on Dahlia.
+
+  devkit.py doctor              check that this machine has everything Dahlia needs
+  devkit.py icons               render the app icon (SVG) to PNG sizes in data/icons
+  devkit.py gallery [DIR]       make a folder of tricky test images (formats, sizes, EXIF, GIF…)
+  devkit.py run [IMAGE]         run Dahlia and restart it whenever a source file changes
+  devkit.py shot IMAGE [OUT]    screenshot Dahlia showing IMAGE (off-screen, via Xvfb)
+  devkit.py test                automated smoke test: real key presses in an off-screen display
+  devkit.py rebrand …           new name, app ID, icon or icon colour in one step (see: rebrand --help)
+"""
+
+import json
+import math
+import os
+import shutil
+import signal
+import subprocess
+import sys
+import tempfile
+import time
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, ROOT)
+from dahlia import APP_ID, APP_NAME  # noqa: E402  (one place for the name and ID)
+ICON_SVG = os.path.join(ROOT, "data", f"{APP_ID}.svg")
+LAUNCHER = os.path.join(ROOT, "bin", "dahlia")
+DEFAULT_GALLERY = os.path.join(ROOT, "test-gallery")
+HIDE_WAIT = 3.0  # longer than the app's 1.8 s auto-hide delay
+
+
+def say(msg, ok=None):
+    mark = {True: "\033[32m✔\033[0m", False: "\033[31m✘\033[0m", None: "•"}[ok]
+    print(f" {mark} {msg}", flush=True)
+
+
+# --------------------------------------------------------------------- doctor
+
+def cmd_doctor(_args):
+    good = True
+    say(f"Python {sys.version.split()[0]}", sys.version_info >= (3, 10))
+    try:
+        import gi
+        gi.require_version("Gtk", "4.0")
+        gi.require_version("GdkPixbuf", "2.0")
+        from gi.repository import GdkPixbuf, Gtk
+        v = (Gtk.get_major_version(), Gtk.get_minor_version(), Gtk.get_micro_version())
+        ok = v >= (4, 10, 0)
+        good &= ok
+        say(f"GTK {'.'.join(map(str, v))} (needs 4.10+)", ok)
+        fmts = sorted(f.get_name() for f in GdkPixbuf.Pixbuf.get_formats())
+        say("Image formats: " + ", ".join(fmts), True)
+        for need in ("png", "jpeg", "svg", "gif", "webp"):
+            if need not in fmts:
+                say(f"missing loader for {need}", False)
+    except Exception as e:  # noqa: BLE001
+        good = False
+        say(f"PyGObject / GTK 4 not usable: {e}  →  sudo apt install python3-gi gir1.2-gtk-4.0", False)
+    try:
+        import PIL
+        say(f"Pillow {PIL.__version__} (camera details in Properties)", True)
+    except ImportError:
+        say("Pillow not installed — optional (sudo apt install python3-pil)", None)
+    for tool, why, pkg in (("Xvfb", "off-screen tests and screenshots", "xvfb"),
+                           ("xdotool", "simulated key presses in tests", "xdotool")):
+        found = shutil.which(tool)
+        say(f"{tool}: {'found' if found else f'missing — needed for {why} (sudo apt install {pkg})'}",
+            True if found else None)
+    try:
+        out = subprocess.run(["gsettings", "get", "org.gnome.desktop.background", "picture-uri"],
+                             capture_output=True, text=True, timeout=5)
+        say("GNOME wallpaper settings reachable", out.returncode == 0)
+    except Exception:  # noqa: BLE001
+        say("gsettings not available — 'Set as Wallpaper' will not work", None)
+    return 0 if good else 1
+
+
+# ---------------------------------------------------------------------- icons
+
+ICON_SIZES = (16, 24, 32, 48, 64, 128, 256, 512)
+
+
+def cmd_icons(_args):
+    import gi
+    gi.require_version("GdkPixbuf", "2.0")
+    from gi.repository import GdkPixbuf
+
+    app_id = read_const("APP_ID")
+    svg = os.path.join(ROOT, "data", f"{app_id}.svg")
+    base = os.path.join(ROOT, "data", "icons", "hicolor")
+    shutil.rmtree(base, ignore_errors=True)          # no stale icons after a rename
+    scalable = os.path.join(base, "scalable", "apps")
+    os.makedirs(scalable, exist_ok=True)
+    shutil.copyfile(svg, os.path.join(scalable, f"{app_id}.svg"))
+    for size in ICON_SIZES:
+        out_dir = os.path.join(base, f"{size}x{size}", "apps")
+        os.makedirs(out_dir, exist_ok=True)
+        pb = GdkPixbuf.Pixbuf.new_from_file_at_scale(svg, size, size, True)
+        pb.savev(os.path.join(out_dir, f"{app_id}.png"), "png", [], [])
+    say(f"Rendered {len(ICON_SIZES)} PNG sizes + scalable SVG into data/icons/hicolor", True)
+    return 0
+
+
+def read_const(name):
+    """Read APP_ID / APP_NAME from dahlia/__init__.py as it is on disk now."""
+    import re
+    with open(os.path.join(ROOT, "dahlia", "__init__.py")) as fh:
+        m = re.search(rf'^{name} = "(.*)"$', fh.read(), re.M)
+    return m.group(1)
+
+
+# -------------------------------------------------------------------- gallery
+
+def cmd_gallery(args):
+    import cairo
+
+    out = os.path.abspath(args[0]) if args else DEFAULT_GALLERY
+    os.makedirs(out, exist_ok=True)
+
+    def card(path, w, h, label, hue, fmt="png", alpha=False):
+        fmt_cairo = cairo.FORMAT_ARGB32 if alpha else cairo.FORMAT_RGB24
+        surf = cairo.ImageSurface(fmt_cairo, w, h)
+        cr = cairo.Context(surf)
+        if not alpha:
+            grad = cairo.LinearGradient(0, 0, w, h)
+            r, g, b = _hue(hue)
+            grad.add_color_stop_rgb(0, r * 0.25, g * 0.25, b * 0.25)
+            grad.add_color_stop_rgb(1, r, g, b)
+            cr.set_source(grad)
+            cr.paint()
+            # a grid so zoom and pan are easy to judge
+            cr.set_source_rgba(1, 1, 1, 0.12)
+            step = max(8, min(w, h) // 12)
+            for x in range(0, w, step):
+                cr.rectangle(x, 0, 1, h)
+            for y in range(0, h, step):
+                cr.rectangle(0, y, w, 1)
+            cr.fill()
+        else:
+            r, g, b = _hue(hue)
+            cr.set_source_rgba(r, g, b, 0.85)
+            cr.arc(w / 2, h / 2, min(w, h) * 0.42, 0, 2 * math.pi)
+            cr.fill()
+        cr.set_source_rgb(1, 1, 1)
+        cr.select_font_face("Sans", cairo.FONT_SLANT_NORMAL, cairo.FONT_WEIGHT_BOLD)
+        size = max(8, min(w, h) / 7)
+        cr.set_font_size(size)
+        lines = label.split("\n")
+        for i, line in enumerate(lines):
+            ext = cr.text_extents(line)
+            cr.move_to((w - ext.width) / 2 - ext.x_bearing,
+                       h / 2 + (i - (len(lines) - 1) / 2) * size * 1.25 + size / 3)
+            cr.show_text(line)
+        surf.flush()
+        tmp = path if fmt == "png" else path + ".png"
+        surf.write_to_png(tmp)
+        if fmt != "png":
+            from PIL import Image
+            im = Image.open(tmp).convert("RGB")
+            im.save(path, quality=90) if fmt in ("jpeg", "webp") else im.save(path)
+            os.remove(tmp)
+
+    made = []
+
+    def add(name, *a, **kw):
+        card(os.path.join(out, name), *a, **kw)
+        made.append(name)
+
+    add("01 landscape.png", 1920, 1080, "01\nlandscape 1920×1080", 0.58)
+    add("02 portrait.jpg", 1080, 1620, "02\nportrait JPEG", 0.08, fmt="jpeg")
+    add("03 tiny.png", 48, 32, "03", 0.33)
+    add("04 huge 8000x5000.jpg", 8000, 5000, "04\nhuge 8000×5000\nzoom & pan me", 0.75, fmt="jpeg")
+    add("05 transparent.png", 900, 900, "05\ntransparent", 0.13, alpha=True)
+    add("06 photo.webp", 1600, 1067, "06\nWebP", 0.9, fmt="webp")
+    add("07 scan.tiff", 1240, 1754, "07\nTIFF", 0.45, fmt="tiff")
+    add("08 bitmap.bmp", 640, 480, "08\nBMP", 0.2, fmt="bmp")
+    add("img2.png", 800, 600, "img2\n(natural sort)", 0.66)
+    add("img10.png", 800, 600, "img10\n(after img2)", 0.7)
+    add("ünïcødé ☘ name.png", 1000, 700, "unicode\nfile name", 0.28)
+
+    # EXIF orientation 6: stored sideways, must be shown upright.
+    try:
+        from PIL import Image
+        src = os.path.join(out, "09 exif rotated.jpg")
+        card(src, 1200, 800, "09\nEXIF\nshould be upright", 0.5, fmt="jpeg")
+        im = Image.open(src)
+        im = im.transpose(Image.Transpose.ROTATE_90)  # store sideways…
+        exif = Image.Exif()
+        exif[0x0112] = 6                             # …and tell viewers to rotate back
+        exif[0x010F] = "Dahlia"
+        exif[0x0110] = "DevKit Camera"
+        im.save(src, exif=exif, quality=90)
+        made.append("09 exif rotated.jpg")
+
+        frames = []
+        for i in range(12):
+            f = Image.new("RGB", (480, 320), (0, 0, 0))
+            from PIL import ImageDraw
+            d = ImageDraw.Draw(f)
+            x = 40 + i * 33
+            d.ellipse([x, 120, x + 80, 200], fill=(240, 175, 47))
+            d.text((20, 20), f"10 animated GIF  frame {i + 1}/12", fill=(255, 255, 255))
+            frames.append(f)
+        frames[0].save(os.path.join(out, "10 animated.gif"), save_all=True,
+                       append_images=frames[1:], duration=90, loop=0)
+        made.append("10 animated.gif")
+    except ImportError:
+        say("Pillow missing: skipped EXIF and animated GIF samples", None)
+
+    shutil.copyfile(ICON_SVG, os.path.join(out, "11 vector logo.svg"))
+    made.append("11 vector logo.svg")
+    with open(os.path.join(out, "12 broken.jpg"), "wb") as fh:
+        fh.write(b"\xff\xd8\xff\xe0 this is not really a JPEG")
+    made.append("12 broken.jpg")
+    with open(os.path.join(out, "notes.txt"), "w") as fh:
+        fh.write("Not an image: Dahlia must skip this file.\n")
+    with open(os.path.join(out, ".hidden.png"), "wb") as fh:
+        fh.write(b"")
+    say(f"Made {len(made)} test images in {out}", True)
+    return 0
+
+
+def _hue(h):
+    import colorsys
+    return colorsys.hsv_to_rgb(h % 1.0, 0.7, 0.95)
+
+
+# ------------------------------------------------------------------------ run
+
+def cmd_run(args):
+    """Run the app; restart it when any .py or .css file in dahlia/ changes."""
+    watch = os.path.join(ROOT, "dahlia")
+
+    def snapshot():
+        return {
+            os.path.join(d, f): os.path.getmtime(os.path.join(d, f))
+            for d, _, fs in os.walk(watch) for f in fs if f.endswith((".py", ".css"))
+        }
+
+    env = dict(os.environ, DAHLIA_NON_UNIQUE="1")
+    say("Hot reload on: edit any file in dahlia/ and the app restarts. Ctrl+C to stop.")
+    while True:
+        before = snapshot()
+        proc = subprocess.Popen([sys.executable, LAUNCHER, *args], env=env)
+        try:
+            while proc.poll() is None:
+                time.sleep(0.5)
+                if snapshot() != before:
+                    say("change detected — restarting")
+                    proc.terminate()
+                    proc.wait(5)
+                    break
+            else:
+                say(f"Dahlia exited ({proc.returncode}); waiting for a change to restart…")
+                while snapshot() == before:
+                    time.sleep(0.5)
+        except KeyboardInterrupt:
+            proc.terminate()
+            return 0
+
+
+# ------------------------------------------------------ off-screen harness
+
+class Headless:
+    """Dahlia inside a private Xvfb display and D-Bus session."""
+
+    def __init__(self, image, size=(1600, 900), settings=None):
+        self.tmp = tempfile.mkdtemp(prefix="dahlia-dev-")
+        self.state_file = os.path.join(self.tmp, "state.json")
+        self.shot_file = os.path.join(self.tmp, "shot.png")
+        # private settings and recent list: tests never touch the real ones
+        self.config_home = os.path.join(self.tmp, "config")
+        self.state_home = os.path.join(self.tmp, "state")
+        if settings:
+            os.makedirs(os.path.join(self.config_home, "dahlia"))
+            with open(os.path.join(self.config_home, "dahlia", "settings.json"), "w") as fh:
+                json.dump(settings, fh)
+        self.image = image
+        self.size = size
+
+    def __enter__(self):
+        for tool in ("Xvfb", "xdotool"):
+            if not shutil.which(tool):
+                raise SystemExit(f"{tool} is required (run: devkit.py doctor)")
+        self.display = f":{90 + os.getpid() % 100}"
+        w, h = self.size
+        self.xvfb = subprocess.Popen(["Xvfb", self.display, "-screen", "0", f"{w}x{h}x24",
+                                      "-nolisten", "tcp"],
+                                     stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        time.sleep(0.8)
+        self.env = dict(os.environ, DISPLAY=self.display, GDK_BACKEND="x11",
+                        DAHLIA_NON_UNIQUE="1", DAHLIA_STATE_FILE=self.state_file,
+                        DAHLIA_SCREENSHOT=self.shot_file, NO_AT_BRIDGE="1",
+                        GSK_RENDERER="cairo", GDK_DEBUG="no-portals", GTK_A11Y="none",
+                        XDG_CONFIG_HOME=self.config_home, XDG_STATE_HOME=self.state_home)
+        self.env.pop("WAYLAND_DISPLAY", None)
+        self.log = open(os.path.join(self.tmp, "app.log"), "w")
+        self.app = subprocess.Popen(
+            [sys.executable, LAUNCHER, self.image],
+            env=self.env, stdout=self.log, stderr=subprocess.STDOUT, start_new_session=True)
+        self.wait_for(lambda s: s.get("loaded"), 15, "first image to load")
+        self.window = self._find_window()
+        return self
+
+    def __exit__(self, *_):
+        try:
+            os.killpg(self.app.pid, signal.SIGTERM)
+        except ProcessLookupError:
+            pass
+        self.xvfb.terminate()
+        self.log.close()
+
+    def _find_window(self):
+        for _ in range(30):
+            out = subprocess.run(["xdotool", "search", "--onlyvisible", "--name", APP_NAME],
+                                 env=self.env, capture_output=True, text=True).stdout.split()
+            if out:
+                wid = out[-1]
+                subprocess.run(["xdotool", "windowfocus", "--sync", wid], env=self.env,
+                               capture_output=True)
+                return wid
+            time.sleep(0.2)
+        raise RuntimeError("Dahlia window never appeared:\n" + self.app_log())
+
+    def app_log(self):
+        self.log.flush()
+        with open(self.log.name) as fh:
+            return fh.read()
+
+    def state(self):
+        try:
+            with open(self.state_file) as fh:
+                return json.load(fh)
+        except (OSError, ValueError):
+            return {}
+
+    def wait_for(self, pred, timeout=5.0, what="condition"):
+        end = time.time() + timeout
+        while time.time() < end:
+            s = self.state()
+            if s and pred(s):
+                return s
+            if self.app.poll() is not None:
+                raise RuntimeError("Dahlia exited early:\n" + self.app_log())
+            time.sleep(0.05)
+        raise TimeoutError(f"timed out waiting for {what}; last state: {self.state()}\n"
+                           + self.app_log())
+
+    def key(self, *keys, window=None):
+        subprocess.run(["xdotool", "key", "--window", window or self.window, *keys],
+                       env=self.env, check=True)
+
+    def close_window(self, name):
+        """Send Escape to every visible window called NAME (dialogs close on Escape)."""
+        out = subprocess.run(["xdotool", "search", "--onlyvisible", "--name", f"^{name}$"],
+                             env=self.env, capture_output=True, text=True).stdout.split()
+        for wid in out:
+            subprocess.run(["xdotool", "windowfocus", "--sync", wid], env=self.env,
+                           capture_output=True)
+            # a real key press to the focused window, as a person would
+            subprocess.run(["xdotool", "key", "Escape"], env=self.env, capture_output=True)
+        time.sleep(0.3)
+        # with no window manager nothing hands focus back, so do what the desktop would
+        subprocess.run(["xdotool", "windowfocus", "--sync", self.window], env=self.env,
+                       capture_output=True)
+
+    def recent_counts(self):
+        try:
+            with open(os.path.join(self.state_home, "dahlia", "recent.json")) as fh:
+                return {p: v["count"] for p, v in json.load(fh)["images"].items()}
+        except (OSError, ValueError, KeyError):
+            return {}
+
+    def mouse(self, *args):
+        subprocess.run(["xdotool", *args], env=self.env, check=True)
+
+    def screenshot(self, dest):
+        """Save the main window to DEST; open Settings and menus go next to it
+        (DEST-settings.png, DEST-menu0.png …)."""
+        import glob
+        for old in glob.glob(self.shot_file[:-4] + "*.png"):
+            os.remove(old)
+        os.kill(self.app.pid, signal.SIGUSR1)
+        for _ in range(50):
+            if os.path.exists(self.shot_file):
+                time.sleep(0.1)
+                shutil.copyfile(self.shot_file, dest)
+                for extra in glob.glob(self.shot_file[:-4] + "-*.png"):
+                    shutil.copyfile(extra, dest[:-4] + extra[len(self.shot_file) - 4:])
+                return dest
+            time.sleep(0.1)
+        raise RuntimeError("screenshot failed:\n" + self.app_log())
+
+
+def cmd_shot(args):
+    if not args:
+        print("usage: devkit.py shot IMAGE [OUT.png]")
+        return 2
+    image = os.path.abspath(args[0])
+    out = os.path.abspath(args[1]) if len(args) > 1 else os.path.join(ROOT, "screenshot.png")
+    with Headless(image) as h:
+        time.sleep(0.6)
+        if "--bar" in args:
+            h.mouse("mousemove", "800", "500", "mousemove", "820", "520")
+            time.sleep(0.6)
+        h.screenshot(out)
+    say(f"Saved {out}", True)
+    return 0
+
+
+# ----------------------------------------------------------------------- test
+
+def cmd_test(_args):
+    gallery = os.path.join(tempfile.mkdtemp(prefix="dahlia-gallery-"), "gallery")
+    with open(os.devnull, "w") as quiet:
+        old = sys.stdout
+        sys.stdout = quiet
+        try:
+            cmd_gallery([gallery])
+        finally:
+            sys.stdout = old
+    from dahlia import loader
+    files = loader.list_images(gallery)
+    names = [os.path.basename(f) for f in files]
+    failures = []
+
+    def check(name, cond, detail=""):
+        say(f"{name}{(' — ' + detail) if detail and not cond else ''}", bool(cond))
+        if not cond:
+            failures.append(name)
+
+    check("folder scan skips text, hidden and unknown files",
+          "notes.txt" not in names and ".hidden.png" not in names, str(names))
+    check("natural sort puts img2 before img10",
+          names.index("img2.png") < names.index("img10.png"), str(names))
+
+    start = os.path.join(gallery, names[0])
+    with Headless(start) as h:
+        s = h.state()
+        check("opens first image, fitted", s["index"] == 0 and s["fit"], str(s))
+        check("all images in folder counted", s["count"] == len(files), str(s))
+
+        h.key("Right")
+        s = h.wait_for(lambda s: s["index"] == 1 and s["loaded"] == s["path"], what="Right")
+        check("Right arrow → next image", s["index"] == 1)
+        h.key("Left")
+        s = h.wait_for(lambda s: s["index"] == 0 and s["loaded"] == s["path"], what="Left")
+        check("Left arrow → previous image", s["index"] == 0)
+        h.key("Left")
+        s = h.wait_for(lambda s: s["index"] == len(files) - 1, what="wrap")
+        check("Left on first image wraps to last", s["index"] == len(files) - 1)
+        h.key("Home")
+        s = h.wait_for(lambda s: s["index"] == 0, what="Home")
+        check("Home → first image", True)
+
+        t0 = time.time()
+        for _ in range(5):
+            h.key("Right")
+        s = h.wait_for(lambda s: s["index"] == 5 and s["loaded"] == s["path"], 10, "rapid Right")
+        check(f"5 rapid Right presses land on image 6 ({time.time() - t0:.2f}s)", True)
+
+        huge = names.index("04 huge 8000x5000.jpg")
+        h.key("Home")
+        h.wait_for(lambda s: s["index"] == 0)
+        for _ in range(huge):
+            h.key("Right")
+        s = h.wait_for(lambda s: s["index"] == huge and s["loaded"] == s["path"], 15, "huge image")
+        fit_zoom = s["zoom"]
+        check("huge image starts fitted to the screen", s["fit"] and fit_zoom < 1, str(s))
+
+        h.mouse("mousemove", "--window", h.window, "800", "450")
+        h.mouse("click", "4")  # wheel up
+        s = h.wait_for(lambda s: s["zoom"] > fit_zoom, what="wheel zoom in")
+        check("mouse wheel up zooms in", s["zoom"] > fit_zoom and not s["fit"], str(s))
+        h.mouse("click", "5", "click", "5", "click", "5")
+        s = h.wait_for(lambda s: s["fit"] or s["zoom"] <= fit_zoom, what="wheel zoom out")
+        check("mouse wheel down zooms out", True)
+        h.key("1")
+        s = h.wait_for(lambda s: s["zoom"] == 1.0, what="actual size")
+        check("'1' shows actual size", True)
+        h.key("f")
+        s = h.wait_for(lambda s: s["fit"], what="fit")
+        check("'f' returns to best fit", True)
+
+        h.mouse("mousemove", "--window", h.window, "700", "400",
+                "mousemove", "--window", h.window, "760", "430")
+        s = h.wait_for(lambda s: s["bar_visible"], 3, "bar to show")
+        check("bottom bar appears when the mouse moves", True)
+        check("menu strip appears with it", s["top_visible"], str(s))
+        s = h.wait_for(lambda s: not s["bar_visible"], 5, "bar to hide")
+        check("bottom bar hides again when the mouse rests", True)
+        check("menu strip hides with it", not s["top_visible"], str(s))
+        check("image starts at the very top of the window (no title bar)",
+              s["canvas_origin"] == [0, 0], str(s))
+
+        # A menu that is open must keep the bars up, even with the mouse elsewhere.
+        h.mouse("mousemove", "--window", h.window, "26", "18",
+                "mousemove", "--window", h.window, "28", "20")
+        time.sleep(0.4)
+        h.mouse("click", "1")
+        s = h.wait_for(lambda s: s["menu_open"], 3, "File menu to open")
+        check("clicking File opens the menu", True)
+        h.mouse("mousemove", "--window", h.window, "800", "500")
+        time.sleep(HIDE_WAIT)
+        s = h.state()
+        check("menus stay visible while a menu is open", s["top_visible"] and s["menu_open"], str(s))
+        h.key("Escape")
+        s = h.wait_for(lambda s: not s["top_visible"], 6, "bars to hide after menu closes")
+        check("…and hide again once it is closed", True)
+
+        h.key("Right")
+        h.wait_for(lambda s: s["index"] == huge + 1 and s["loaded"] == s["path"])
+        w0, h0 = h.state()["image_size"]
+        h.key("r")
+        s = h.wait_for(lambda s: s["edited"], what="rotate")
+        check("'r' rotates the image", s["image_size"] == [h0, w0], str(s))
+
+        idx = names.index("09 exif rotated.jpg") if "09 exif rotated.jpg" in names else None
+        if idx is not None:
+            h.key("Home")
+            h.wait_for(lambda s: s["index"] == 0)
+            for _ in range(idx):
+                h.key("Right")
+            s = h.wait_for(lambda s: s["index"] == idx and s["loaded"] == s["path"], 10)
+            check("EXIF-rotated photo is shown upright", s["image_size"] == [1200, 800], str(s))
+
+        bad = names.index("12 broken.jpg")
+        h.key("End")
+        h.wait_for(lambda s: s["index"] == len(files) - 1)
+        h.key("Home")
+        h.wait_for(lambda s: s["index"] == 0)
+        for _ in range(bad):
+            h.key("Right")
+        s = h.wait_for(lambda s: s["index"] == bad and s["loaded"] == s["path"], 10)
+        check("broken file shows a message instead of crashing", bool(s["error"]), str(s))
+        h.key("Right")
+        s = h.wait_for(lambda s: s["index"] == bad + 1, what="next after broken")
+        check("navigation keeps working after a broken file", True)
+
+        # Fullscreen. Without a window manager the window can't actually go
+        # fullscreen, so check that the request was made.
+        t0 = h.state()["fullscreen_toggles"]
+        h.key("F11")
+        s = h.wait_for(lambda s: s["fullscreen_toggles"] == t0 + 1, 3, "F11")
+        check("F11 asks for fullscreen", True)
+        zoom = s["zoom"]
+        h.mouse("mousemove", "--window", h.window, "800", "450", "click", "--repeat", "2",
+                "--delay", "80", "1")
+        s = h.wait_for(lambda s: s["fullscreen_toggles"] == t0 + 2, 3, "double-click")
+        check("double-click toggles fullscreen (and leaves the zoom alone)", s["zoom"] == zoom, str(s))
+
+        # Recent images: ranked by how often each was viewed.
+        counts = h.recent_counts()
+        recent = h.state()["recent"]
+        ranked = sorted(counts, key=lambda p: -counts[p])
+        check("viewed images are remembered", len(recent) >= 5, str(recent))
+        check("Open Recent is ranked by most viewed",
+              [counts[p] for p in recent] == sorted((counts[p] for p in recent), reverse=True)
+              and recent[0] == ranked[0], f"{recent}\n{counts}")
+        check("the most-viewed image (the first, via Home) tops the list",
+              os.path.basename(recent[0]) == names[0], recent[0])
+
+        # Settings window (Ctrl+,) and its Keyboard Shortcuts tab (F1).
+        h.key("ctrl+comma")
+        h.wait_for(lambda s: s["settings_open"], 3, "Settings to open")
+        check("Ctrl+, opens Settings", True)
+        time.sleep(0.5)
+        h.close_window("Settings")
+        s = h.wait_for(lambda s: not s["settings_open"], 3, "Settings to close")
+        check("Esc closes Settings", True)
+        h.key("F1")
+        h.wait_for(lambda s: s["settings_open"], 3, "F1")
+        check("F1 opens the shortcuts (in Settings)", True)
+        time.sleep(0.5)
+        h.close_window("Settings")
+        h.wait_for(lambda s: not s["settings_open"], 3, "Settings to close")
+
+        out = os.path.join(ROOT, "test-screenshot.png")
+        h.screenshot(out)
+        check(f"screenshot saved to {os.path.relpath(out, ROOT)}", os.path.getsize(out) > 1000)
+
+        log = h.app_log()
+        problems = [ln for ln in log.splitlines()
+                    if ("Traceback" in ln or "Error" in ln or "CRITICAL" in ln)
+                    and "dbind" not in ln and "at-spi" not in ln]
+        check("no Python errors or GTK criticals in the app log", not problems,
+              "\n".join(problems[:10]))
+
+    # A second run with "Loop around" switched off in Settings.
+    last = os.path.join(gallery, names[-1])
+    with Headless(last, settings={"loop": False}) as h:
+        h.key("Right")
+        time.sleep(0.8)
+        check("with Loop around off, → on the last image stays put", h.state()["index"] == len(files) - 1)
+        h.key("Left")
+        s = h.wait_for(lambda s: s["index"] == len(files) - 2, 3, "Left")
+        check("…and ← still goes back", True)
+
+    shutil.rmtree(os.path.dirname(gallery), ignore_errors=True)
+    print()
+    if failures:
+        say(f"{len(failures)} check(s) failed", False)
+        return 1
+    say("all checks passed", True)
+    return 0
+
+
+
+# -------------------------------------------------------------------- rebrand
+
+COLOR_PRESETS = {
+    "red": 0, "rose": 345, "pink": 330, "magenta": 310, "purple": 275, "violet": 260,
+    "blue": 215, "cyan": 190, "teal": 175, "green": 130, "lime": 90, "gold": 40,
+    "orange": 28,
+}
+
+REBRAND_HELP = """\
+devkit.py rebrand [--name NAME] [--id APP_ID] [--icon FILE.svg] [--color COLOR] [--preview]
+
+  --name "Rose Light"         the name people see: menus, title, About, Activities
+  --id io.example.RoseLight   the internal app ID (reverse-DNS; renames the icon and .desktop files)
+  --icon new-logo.svg         use a different SVG as the icon
+  --color pink                recolour the icon (and the gold accent in the app) to a colour:
+                              a name (""" + ", ".join(COLOR_PRESETS) + """)
+                              or any hex colour such as "#ff4fa3"
+  --preview                   change nothing: just write icon-preview.png showing the new icon
+
+Then run ./install.sh to update the installed copy (the old menu entry is replaced).
+The previous icon is kept in data/backups/.
+"""
+
+
+def _hex_to_hls(h):
+    import colorsys
+    r, g, b = (int(h[i:i + 2], 16) / 255 for i in (1, 3, 5))
+    return colorsys.rgb_to_hls(r, g, b)
+
+
+def _hls_to_hex(h, l, s):
+    import colorsys
+    r, g, b = colorsys.hls_to_rgb(h % 1.0, l, s)
+    return "#%02x%02x%02x" % tuple(round(v * 255) for v in (r, g, b))
+
+
+def _target_color(color):
+    """(hue, lightness, saturation); lightness/saturation are None for named colours."""
+    color = color.strip().lower()
+    if color in COLOR_PRESETS:
+        return COLOR_PRESETS[color] / 360, None, None
+    import re
+    if re.fullmatch(r"#?[0-9a-f]{6}", color):
+        h, l, s = _hex_to_hls("#" + color.lstrip("#"))
+        if s < 0.15:
+            raise SystemExit(f"{color} is grey, so it has no hue to recolour to. Pick a colour.")
+        return h, l, s
+    raise SystemExit(f"Unknown colour {color!r}. Use a name ({', '.join(COLOR_PRESETS)}) or a hex like #ff4fa3.")
+
+
+def _icon_color(svg_text):
+    """The icon's main colour: average (hue, lightness, saturation) of its coloured stops."""
+    import math
+    import re
+    xs = ys = ls = ss = w = 0.0
+    for h in re.findall(r"#[0-9a-fA-F]{6}\b", svg_text):
+        hue, l, s = _hex_to_hls(h)
+        if s >= 0.25:
+            xs += s * math.cos(2 * math.pi * hue)
+            ys += s * math.sin(2 * math.pi * hue)
+            ls += s * l
+            ss += s * s
+            w += s
+    if not w:
+        return None
+    return (math.atan2(ys, xs) / (2 * math.pi)) % 1.0, ls / w, ss / w
+
+
+def _recolor(text, base, target):
+    """Move every coloured hex colour from the icon's main colour to the target,
+    keeping the light and dark shading; greys and blacks stay as they are."""
+    import re
+    shift = target[0] - base[0]
+    dl = 0.0 if target[1] is None else target[1] - base[1]
+    ks = 1.0 if target[2] is None else target[2] / base[2]
+
+    def swap(m):
+        h, l, s = _hex_to_hls(m.group(0))
+        if s < 0.25:
+            return m.group(0)
+        return _hls_to_hex(h + shift, min(0.97, max(0.03, l + dl)), min(1.0, s * ks))
+
+    return re.sub(r"#[0-9a-fA-F]{6}\b", swap, text)
+
+
+def _render_preview(svg_text, out):
+    import gi
+    gi.require_version("GdkPixbuf", "2.0")
+    from gi.repository import GdkPixbuf
+    loader = GdkPixbuf.PixbufLoader.new_with_type("svg")
+    loader.set_size(256, 256)
+    loader.write(svg_text.encode())
+    loader.close()
+    loader.get_pixbuf().savev(out, "png", [], [])
+
+
+def _sub_file(path, pattern, repl, count=1):
+    import re
+    with open(path) as fh:
+        text = fh.read()
+    new, n = re.subn(pattern, repl, text, count=count, flags=re.M)
+    if n == 0:
+        raise SystemExit(f"Couldn't find {pattern!r} in {os.path.relpath(path, ROOT)}")
+    with open(path, "w") as fh:
+        fh.write(new)
+
+
+def cmd_rebrand(args):
+    import argparse
+    import re
+    import time as _time
+
+    if not args or "-h" in args or "--help" in args:
+        print(REBRAND_HELP)
+        return 0 if args else 2
+    ap = argparse.ArgumentParser(prog="devkit.py rebrand", add_help=False)
+    ap.add_argument("--name")
+    ap.add_argument("--id", dest="app_id")
+    ap.add_argument("--icon")
+    ap.add_argument("--color")
+    ap.add_argument("--preview", action="store_true")
+    opts = ap.parse_args(args)
+
+    old_id, old_name = read_const("APP_ID"), read_const("APP_NAME")
+    new_id = opts.app_id or old_id
+    new_name = opts.name or old_name
+    if opts.app_id and not re.fullmatch(r"[A-Za-z][A-Za-z0-9_]*(\.[A-Za-z][A-Za-z0-9_]*){2,}", new_id):
+        raise SystemExit("The app ID must look like io.example.AppName "
+                         "(three or more parts, letters, digits and _ only).")
+    if opts.name is not None and not new_name.strip():
+        raise SystemExit("The name can't be empty.")
+
+    data = os.path.join(ROOT, "data")
+    old_svg = os.path.join(data, f"{old_id}.svg")
+
+    # --- work out the new icon (in memory first)
+    if opts.icon:
+        src = os.path.abspath(opts.icon)
+        if not src.lower().endswith(".svg"):
+            raise SystemExit("Please give the icon as an SVG file (it stays sharp at every size).")
+        with open(src) as fh:
+            svg_text = fh.read()
+    else:
+        with open(old_svg) as fh:
+            svg_text = fh.read()
+    original_svg = svg_text
+    recolor = None
+    if opts.color:
+        base = _icon_color(svg_text)
+        if base is None:
+            raise SystemExit("This icon has no colour to recolour (it's all grey).")
+        target = _target_color(opts.color)
+        recolor = lambda text: _recolor(text, base, target)  # noqa: E731
+        svg_text = recolor(svg_text)
+    try:
+        _render_preview(svg_text, os.path.join(ROOT, "icon-preview.png"))
+    except Exception as e:  # noqa: BLE001
+        raise SystemExit(f"That icon doesn't render: {e}")
+
+    if opts.preview:
+        say("Preview written to icon-preview.png (nothing else changed)", True)
+        return 0
+    os.remove(os.path.join(ROOT, "icon-preview.png"))
+
+    # --- apply
+    changes = []
+    if svg_text != original_svg or opts.icon:
+        backups = os.path.join(data, "backups")
+        os.makedirs(backups, exist_ok=True)
+        stamp = _time.strftime("%Y%m%d-%H%M%S")
+        shutil.copyfile(old_svg, os.path.join(backups, f"{old_id}-{stamp}.svg"))
+        with open(old_svg, "w") as fh:
+            fh.write(svg_text)
+        what = []
+        if opts.icon:
+            what.append(f"replaced with {os.path.basename(opts.icon)}")
+        if opts.color:
+            what.append(f"recoloured {opts.color}")
+        changes.append(f"icon {' and '.join(what)} (old one saved in data/backups/)")
+    if recolor:
+        css = os.path.join(ROOT, "dahlia", "style.css")
+        with open(css) as fh:
+            m = re.search(r"^@define-color accent (#[0-9a-fA-F]{6});", fh.read(), re.M)
+        if m:
+            _sub_file(css, r"^@define-color accent #[0-9a-fA-F]{6};",
+                      f"@define-color accent {recolor(m.group(1))};")
+            changes.append("accent colour in the app matched to the icon")
+
+    if new_id != old_id:
+        for ext in ("svg", "desktop"):
+            os.replace(os.path.join(data, f"{old_id}.{ext}"), os.path.join(data, f"{new_id}.{ext}"))
+        desktop = os.path.join(data, f"{new_id}.desktop")
+        _sub_file(desktop, r"^Icon=.*$", f"Icon={new_id}")
+        _sub_file(desktop, r"^StartupWMClass=.*$", f"StartupWMClass={new_id}")
+        _sub_file(os.path.join(ROOT, "dahlia", "__init__.py"),
+                  r'^APP_ID = ".*"$', f'APP_ID = "{new_id}"')
+        changes.append(f"app ID {old_id} → {new_id}")
+
+    if new_name != old_name:
+        _sub_file(os.path.join(ROOT, "dahlia", "__init__.py"),
+                  r'^APP_NAME = ".*"$', f'APP_NAME = "{new_name}"')
+        _sub_file(os.path.join(data, f"{new_id}.desktop"), r"^Name=.*$", f"Name={new_name}")
+        readme = os.path.join(ROOT, "README.md")
+        if os.path.exists(readme):
+            with open(readme) as fh:
+                text = fh.read()
+            with open(readme, "w") as fh:
+                fh.write(re.sub(rf"\b{re.escape(old_name)}\b", new_name, text))
+        changes.append(f"name {old_name} → {new_name}")
+
+    if not changes:
+        say("Nothing to change.")
+        return 0
+    cmd_icons([])
+    for c in changes:
+        say(c, True)
+    say("Next: run ./install.sh to update the installed app (the old menu entry is replaced).")
+    return 0
+
+
+COMMANDS = {"doctor": cmd_doctor, "icons": cmd_icons, "gallery": cmd_gallery,
+            "rebrand": cmd_rebrand,
+            "run": cmd_run, "shot": cmd_shot, "test": cmd_test}
+
+if __name__ == "__main__":
+    if len(sys.argv) < 2 or sys.argv[1] not in COMMANDS:
+        print(__doc__)
+        sys.exit(2)
+    sys.exit(COMMANDS[sys.argv[1]](sys.argv[2:]) or 0)
