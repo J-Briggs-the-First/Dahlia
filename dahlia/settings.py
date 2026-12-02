@@ -1,4 +1,4 @@
-"""User settings and the most-viewed recent images, saved as small JSON files.
+"""User settings, the most-viewed recent images and pinned images, as small JSON files.
 
 Settings live in ~/.config/dahlia/settings.json and the recent list in
 ~/.local/state/dahlia/recent.json, so reinstalling never touches them.
@@ -44,7 +44,10 @@ class Settings:
         "loop": True,                # after the last image, go back to the first
         "confirm_trash": False,
         "remember_recent": True,
+        "multiple_windows": False,   # opening an image from Files / the terminal gets a new window
+        "order": "name",             # name | newest | oldest
     }
+    CHOICES = {"order": ("name", "newest", "oldest")}
     LIMITS = {"hide_after_seconds": (1, 10), "slideshow_seconds": (1, 60)}
 
     def __init__(self, path=None):
@@ -58,6 +61,8 @@ class Settings:
             if key in self.LIMITS:
                 lo, hi = self.LIMITS[key]
                 value = max(lo, min(hi, value))
+            if key in self.CHOICES and value not in self.CHOICES[key]:
+                continue
             self._values[key] = value
         self._listeners = []
 
@@ -77,6 +82,10 @@ class Settings:
 
     def connect(self, fn):
         self._listeners.append(fn)
+
+    def disconnect(self, fn):
+        if fn in self._listeners:
+            self._listeners.remove(fn)
 
 
 class RecentImages:
@@ -130,6 +139,57 @@ class RecentImages:
     def _changed(self):
         try:
             _save(self.path, {"images": self._items})
+        except OSError:
+            pass
+        for fn in list(self._listeners):
+            fn()
+
+
+class PinnedImages:
+    """Images starred as Important. Shared with the top-bar extension through
+    ~/.local/state/dahlia/pins.json (newest pin first)."""
+
+    def __init__(self, path=None):
+        self.path = path or os.path.join(STATE_DIR, "pins.json")
+        raw = _load(self.path).get("images", {})
+        self._items = {p: float(v.get("pinned_at", 0)) for p, v in raw.items()
+                       if isinstance(v, dict)}
+        self._listeners = []
+
+    def __len__(self):
+        return len(self._items)
+
+    def __contains__(self, path):
+        return path in self._items
+
+    def set(self, path, pinned):
+        if pinned == (path in self._items):
+            return
+        if pinned:
+            self._items[path] = time.time()
+        else:
+            del self._items[path]
+        self._changed()
+
+    def toggle(self, path):
+        self.set(path, path not in self._items)
+        return path in self._items
+
+    def list(self):
+        """Newest pin first; files that no longer exist are skipped."""
+        ranked = sorted(self._items, key=lambda p: -self._items[p])
+        return [p for p in ranked if os.path.isfile(p)]
+
+    def connect(self, fn):
+        self._listeners.append(fn)
+
+    def disconnect(self, fn):
+        if fn in self._listeners:
+            self._listeners.remove(fn)
+
+    def _changed(self):
+        try:
+            _save(self.path, {"images": {p: {"pinned_at": t} for p, t in self._items.items()}})
         except OSError:
             pass
         for fn in list(self._listeners):

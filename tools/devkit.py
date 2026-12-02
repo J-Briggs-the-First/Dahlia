@@ -8,6 +8,8 @@
   devkit.py shot IMAGE [OUT]    screenshot Dahlia showing IMAGE (off-screen, via Xvfb)
   devkit.py test                automated smoke test: real key presses in an off-screen display
   devkit.py rebrand …           new name, app ID, icon or icon colour in one step (see: rebrand --help)
+  devkit.py screens IMAGE…      README screenshots: screens/1.jpg, 2.jpg … (1 shows the controls)
+  devkit.py topbar              try the top-bar extension in a GNOME Shell window, without logging out
 """
 
 import json
@@ -97,7 +99,12 @@ def cmd_icons(_args):
         os.makedirs(out_dir, exist_ok=True)
         pb = GdkPixbuf.Pixbuf.new_from_file_at_scale(svg, size, size, True)
         pb.savev(os.path.join(out_dir, f"{app_id}.png"), "png", [], [])
-    say(f"Rendered {len(ICON_SIZES)} PNG sizes + scalable SVG into data/icons/hicolor", True)
+    # the monochrome dahlia (top bar); redraw it with tools/make_symbolic_icon.py
+    symbolic = os.path.join(ROOT, "data", f"{app_id}-symbolic.svg")
+    if os.path.exists(symbolic):
+        os.makedirs(os.path.join(base, "symbolic", "apps"), exist_ok=True)
+        shutil.copyfile(symbolic, os.path.join(base, "symbolic", "apps", f"{app_id}-symbolic.svg"))
+    say(f"Rendered {len(ICON_SIZES)} PNG sizes + scalable and symbolic SVGs into data/icons/hicolor", True)
     return 0
 
 
@@ -261,6 +268,9 @@ def cmd_run(args):
 
 # ------------------------------------------------------ off-screen harness
 
+_HEADLESS_IDS = __import__("itertools").count()
+
+
 class Headless:
     """Dahlia inside a private Xvfb display and D-Bus session."""
 
@@ -289,7 +299,8 @@ class Headless:
                                      stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         time.sleep(0.8)
         self.env = dict(os.environ, DISPLAY=self.display, GDK_BACKEND="x11",
-                        DAHLIA_NON_UNIQUE="1", DAHLIA_STATE_FILE=self.state_file,
+                        DAHLIA_APP_ID_SUFFIX=f".Test{os.getpid()}x{next(_HEADLESS_IDS)}",
+                        DAHLIA_STATE_FILE=self.state_file,
                         DAHLIA_SCREENSHOT=self.shot_file, NO_AT_BRIDGE="1",
                         GSK_RENDERER="cairo", GDK_DEBUG="no-portals", GTK_A11Y="none",
                         XDG_CONFIG_HOME=self.config_home, XDG_STATE_HOME=self.state_home)
@@ -300,6 +311,10 @@ class Headless:
             env=self.env, stdout=self.log, stderr=subprocess.STDOUT, start_new_session=True)
         self.wait_for(lambda s: s.get("loaded"), 15, "first image to load")
         self.window = self._find_window()
+        # no window manager here to maximise it, so fill the display ourselves
+        subprocess.run(["xdotool", "windowsize", "--sync", self.window, str(w), str(h)],
+                       env=self.env, capture_output=True)
+        time.sleep(0.3)
         return self
 
     def __exit__(self, *_):
@@ -364,6 +379,11 @@ class Headless:
         subprocess.run(["xdotool", "windowfocus", "--sync", self.window], env=self.env,
                        capture_output=True)
 
+    def cli(self, *args):
+        """Run `dahlia ARGS` as a user would; it talks to this test's instance."""
+        return subprocess.run([sys.executable, LAUNCHER, *args], env=self.env,
+                              capture_output=True, text=True, timeout=20)
+
     def recent_counts(self):
         try:
             with open(os.path.join(self.state_home, "dahlia", "recent.json")) as fh:
@@ -405,6 +425,88 @@ def cmd_shot(args):
             time.sleep(0.6)
         h.screenshot(out)
     say(f"Saved {out}", True)
+    return 0
+
+
+# --------------------------------------------------------------------- topbar
+
+def cmd_topbar(_args):
+    """Run a nested GNOME Shell in a window, with a throwaway home folder that
+    has Dahlia and its extension installed, plus a few pinned / recent images.
+    Your real desktop, settings and extensions are not touched."""
+    for tool in ("gnome-shell", "dbus-run-session"):
+        if not shutil.which(tool):
+            raise SystemExit(f"{tool} is required")
+    home = tempfile.mkdtemp(prefix="dahlia-topbar-")
+    runtime = tempfile.mkdtemp(prefix="dtb-", dir="/tmp")   # Wayland socket paths must be short
+    os.chmod(runtime, 0o700)
+    gallery = os.path.join(home, "gallery")
+    with open(os.devnull, "w") as quiet:
+        old, sys.stdout = sys.stdout, quiet
+        try:
+            cmd_gallery([gallery])
+        finally:
+            sys.stdout = old
+    names = sorted(f for f in os.listdir(gallery) if f.endswith((".png", ".jpg")))
+    state = os.path.join(home, ".local", "state", "dahlia")
+    os.makedirs(state)
+    now = time.time()
+    with open(os.path.join(state, "pins.json"), "w") as fh:
+        json.dump({"images": {os.path.join(gallery, n): {"pinned_at": now - i}
+                              for i, n in enumerate(names[:2])}}, fh)
+    with open(os.path.join(state, "recent.json"), "w") as fh:
+        json.dump({"images": {os.path.join(gallery, n): {"count": 9 - i, "last": now}
+                              for i, n in enumerate(names[2:6])}}, fh)
+    script = (f'cd "{ROOT}" && ./install.sh >/dev/null && '
+              'exec gnome-shell --nested --wayland --no-x11')
+    env = {"PATH": os.environ.get("PATH", ""), "HOME": home, "XDG_RUNTIME_DIR": runtime,
+           "DISPLAY": os.environ.get("DISPLAY", ":0"), "LANG": os.environ.get("LANG", "C.UTF-8")}
+    say("Starting a nested GNOME Shell: the dahlia is next to Activities. Close the window to stop.")
+    try:
+        subprocess.run(["dbus-run-session", "--", "bash", "-c", script], env=env)
+    finally:
+        shutil.rmtree(home, ignore_errors=True)
+        shutil.rmtree(runtime, ignore_errors=True)
+    return 0
+
+
+# -------------------------------------------------------------------- screens
+
+def cmd_screens(args):
+    """Screenshots for the README. The images are copied to a temporary folder
+    as 1.jpg, 2.jpg … so no real folder or file name can appear in them."""
+    from PIL import Image
+    images = [os.path.abspath(a) for a in args if not a.startswith("--")]
+    if not images:
+        print("usage: devkit.py screens IMAGE [IMAGE …]   (writes screens/1.jpg, 2.jpg …)")
+        return 2
+    out_dir = os.path.join(ROOT, "screens")
+    os.makedirs(out_dir, exist_ok=True)
+    work = tempfile.mkdtemp(prefix="dahlia-screens-")
+    for i, src in enumerate(images, 1):
+        ext = os.path.splitext(src)[1].lower() or ".jpg"
+        shutil.copyfile(src, os.path.join(work, f"{i}{ext}"))
+    names = sorted(os.listdir(work), key=lambda n: int(n.split(".")[0]))
+    settings = {"hide_after_seconds": 1, "remember_recent": False}
+    with Headless(os.path.join(work, names[0]), size=(1920, 1080), settings=settings) as h:
+        for i, name in enumerate(names, 1):
+            if i > 1:
+                h.key("Right")
+                h.wait_for(lambda s: s["index"] == i - 1 and s["loaded"] == s["path"], 15)
+            if i == 1:   # the first one shows the controls
+                h.mouse("mousemove", "--window", h.window, "900", "520",
+                        "mousemove", "--window", h.window, "960", "560")
+                h.wait_for(lambda s: s["bar_visible"] and s["top_visible"], 3)
+                time.sleep(0.5)
+            else:
+                h.wait_for(lambda s: not s["bar_visible"], 5)
+                time.sleep(0.4)
+            png = os.path.join(h.tmp, f"{i}.png")
+            h.screenshot(png)
+            dest = os.path.join(out_dir, f"{i}.jpg")
+            Image.open(png).convert("RGB").save(dest, quality=86, optimize=True, progressive=True)
+            say(f"screens/{i}.jpg", True)
+    shutil.rmtree(work, ignore_errors=True)
     return 0
 
 
@@ -575,6 +677,39 @@ def cmd_test(_args):
         h.close_window("Settings")
         h.wait_for(lambda s: not s["settings_open"], 3, "Settings to close")
 
+        # Pin as Important: S (or the star) turns it gold; a badge stays while the bars hide.
+        h.key("s")
+        s = h.wait_for(lambda s: s["pinned"], 3, "pin")
+        check("S pins the image as Important", s["path"] in s["pins"], str(s))
+        s = h.wait_for(lambda s: not s["top_visible"] and s["badge_visible"], 6, "badge")
+        check("a gold star badge shows while the bars are hidden", True)
+        pinned_path = s["path"]
+        h.key("s")
+        s = h.wait_for(lambda s: not s["pinned"], 3, "unpin")
+        check("S again unpins it", pinned_path not in s["pins"] and not s["badge_visible"], str(s))
+
+        # Command line, talking to the running Dahlia.
+        other = os.path.join(gallery, names[1])
+        r = h.cli("--pin", other)
+        s = h.wait_for(lambda s: other in s["pins"], 5, "--pin")
+        check("dahlia --pin FILE pins it in the running app", r.returncode == 0, r.stderr)
+        r = h.cli("--list-pinned")
+        check("dahlia --list-pinned prints the pinned images",
+              r.returncode == 0 and r.stdout.strip() == other, repr(r.stdout))
+        r = h.cli("--version")
+        check("dahlia --version", r.stdout.startswith(f"{APP_NAME} "), repr(r.stdout))
+        r = h.cli("--help")
+        check("dahlia --help lists the options", "--new-window" in r.stdout and "--pin" in r.stdout,
+              r.stdout[:300])
+        third = os.path.join(gallery, names[2])
+        h.cli(third)
+        s = h.wait_for(lambda s: s["path"] == third, 5, "open FILE")
+        check("dahlia FILE opens it in the same window (one window by default)",
+              s["windows"] == 1, str(s))
+        h.cli("--new-window", os.path.join(gallery, names[3]))
+        s = h.wait_for(lambda s: s["windows"] == 2, 5, "--new-window")
+        check("dahlia --new-window FILE opens a second window", True)
+
         out = os.path.join(ROOT, "test-screenshot.png")
         h.screenshot(out)
         check(f"screenshot saved to {os.path.relpath(out, ROOT)}", os.path.getsize(out) > 1000)
@@ -588,13 +723,27 @@ def cmd_test(_args):
 
     # A second run with "Loop around" switched off in Settings.
     last = os.path.join(gallery, names[-1])
-    with Headless(last, settings={"loop": False}) as h:
+    with Headless(last, settings={"loop": False, "multiple_windows": True}) as h:
         h.key("Right")
         time.sleep(0.8)
         check("with Loop around off, → on the last image stays put", h.state()["index"] == len(files) - 1)
         h.key("Left")
         s = h.wait_for(lambda s: s["index"] == len(files) - 2, 3, "Left")
         check("…and ← still goes back", True)
+        h.cli(os.path.join(gallery, names[0]))
+        s = h.wait_for(lambda s: s["windows"] == 2, 5, "second window")
+        check("with 'Open each image in its own window' on, dahlia FILE opens a new window", True)
+
+    # Sort order (no window needed): give three images distinct dates.
+    for age, name in enumerate([names[2], names[0], names[1]]):
+        t = time.time() - 1000 * (age + 1)
+        os.utime(os.path.join(gallery, name), (t, t))
+    newest = [os.path.basename(p) for p in loader.list_images(gallery, "newest")]
+    oldest = [os.path.basename(p) for p in loader.list_images(gallery, "oldest")]
+    check("Order images by: newest first / oldest first",
+          newest.index(names[2]) < newest.index(names[0]) < newest.index(names[1])
+          and oldest.index(names[1]) < oldest.index(names[0]) < oldest.index(names[2]),
+          f"{newest}\n{oldest}")
 
     shutil.rmtree(os.path.dirname(gallery), ignore_errors=True)
     print()
@@ -795,13 +944,22 @@ def cmd_rebrand(args):
             changes.append("accent colour in the app matched to the icon")
 
     if new_id != old_id:
-        for ext in ("svg", "desktop"):
-            os.replace(os.path.join(data, f"{old_id}.{ext}"), os.path.join(data, f"{new_id}.{ext}"))
+        for ext in ("svg", "desktop", "-symbolic.svg"):
+            sep = "" if ext.startswith("-") else "."
+            src = os.path.join(data, f"{old_id}{sep}{ext}")
+            if os.path.exists(src):
+                os.replace(src, os.path.join(data, f"{new_id}{sep}{ext}"))
         desktop = os.path.join(data, f"{new_id}.desktop")
         _sub_file(desktop, r"^Icon=.*$", f"Icon={new_id}")
         _sub_file(desktop, r"^StartupWMClass=.*$", f"StartupWMClass={new_id}")
         _sub_file(os.path.join(ROOT, "dahlia", "__init__.py"),
                   r'^APP_ID = ".*"$', f'APP_ID = "{new_id}"')
+        readme = os.path.join(ROOT, "README.md")
+        if os.path.exists(readme):
+            with open(readme) as fh:
+                text = fh.read()
+            with open(readme, "w") as fh:
+                fh.write(text.replace(old_id, new_id))
         changes.append(f"app ID {old_id} → {new_id}")
 
     if new_name != old_name:
@@ -828,7 +986,8 @@ def cmd_rebrand(args):
 
 COMMANDS = {"doctor": cmd_doctor, "icons": cmd_icons, "gallery": cmd_gallery,
             "rebrand": cmd_rebrand,
-            "run": cmd_run, "shot": cmd_shot, "test": cmd_test}
+            "run": cmd_run, "shot": cmd_shot, "test": cmd_test, "screens": cmd_screens,
+            "topbar": cmd_topbar}
 
 if __name__ == "__main__":
     if len(sys.argv) < 2 or sys.argv[1] not in COMMANDS:

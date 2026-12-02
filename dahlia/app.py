@@ -1,4 +1,4 @@
-"""Gtk.Application: menus, accelerators, styling and dev hooks."""
+"""Gtk.Application: windows, menus, accelerators, the command line and dev hooks."""
 
 import os
 import signal
@@ -10,22 +10,24 @@ gi.require_version("Gtk", "4.0")
 gi.require_version("Gdk", "4.0")
 from gi.repository import Gdk, Gio, GLib, Gtk  # noqa: E402
 
-from . import APP_ID, APP_NAME, DATA_DIR, PACKAGE_DIR  # noqa: E402
+from . import APP_ID, APP_NAME, DATA_DIR, PACKAGE_DIR, VERSION  # noqa: E402
 from .dialogs import SettingsWindow, about_dialog  # noqa: E402
-from .settings import RecentImages, Settings  # noqa: E402
+from .settings import PinnedImages, RecentImages, Settings  # noqa: E402
 from .window import DahliaWindow, save_widget_png  # noqa: E402
 
 # (label, action, accel shown in the menu).  Keys that the window handles
 # itself are only *displayed* here, so they are never processed twice.
+# "RECENT" and "PINNED" are submenus the window fills in.
 MENU = [
     ("_File", [
-        [("_Open…", "win.open", None), "RECENT"],
+        [("_New Window", "app.new-window", None), ("_Open…", "win.open", None),
+         "PINNED", "RECENT"],
         [("_Save", "win.save", None), ("_Export As…", "win.save-as", None)],
         [("_Print…", "win.print", None), ("Set as _Wallpaper", "win.wallpaper", None)],
         [("Open _With…", "win.open-with", None), ("Show in _Folder", "win.show-in-folder", None)],
         [("_Properties", "win.file-properties", None)],
         [("Move to _Trash", "win.trash", "Delete")],
-        [("_Close", "win.close", None)],
+        [("_Close Window", "win.close", None), ("_Quit", "app.quit", None)],
     ]),
     ("_Edit", [
         [("_Copy Image", "win.copy", None), ("Copy _Path", "win.copy-path", None)],
@@ -41,6 +43,7 @@ MENU = [
         [("_First Image", "win.first", "Home"), ("_Last Image", "win.last", "End")],
     ]),
     ("_Image", [
+        [("Pin as _Important", "win.pin", "s")],
         [("Rotate _Left", "win.rotate-left", "<Shift>r"), ("Rotate _Right", "win.rotate-right", "r")],
         [("Flip _Horizontally", "win.flip-h", "h"), ("Flip _Vertically", "win.flip-v", "v")],
         [("Image _Properties", "win.image-properties", None)],
@@ -52,6 +55,7 @@ MENU = [
 ]
 
 ACCELS = {
+    "app.new-window": ["<Ctrl>n"],
     "win.open": ["<Ctrl>o"],
     "win.save": ["<Ctrl>s"],
     "win.save-as": ["<Ctrl><Shift>s"],
@@ -69,11 +73,27 @@ ACCELS = {
     "app.settings": ["<Ctrl>comma"],
 }
 
+# Command-line options: (long name, short letter or "", help text)
+OPTIONS = [
+    ("new-window", "n", "Open in a new window"),
+    ("fullscreen", "f", "Start in fullscreen"),
+    ("slideshow", "s", "Start a slideshow of the folder"),
+    ("open-dialog", "o", "Show the Open dialog"),
+    ("settings", "", "Show Settings"),
+    ("pin", "p", "Pin FILEs as Important (doesn't open them)"),
+    ("unpin", "u", "Unpin FILEs"),
+    ("list-pinned", "", "Print the pinned images, newest first"),
+    ("list-recent", "", "Print the most-viewed images"),
+    ("version", "v", "Print the version"),
+]
+
 
 def build_menu():
-    """The menu bar, plus the (empty) model the window fills with recent images."""
+    """The menu bar, plus the (empty) models each window fills with recent
+    and pinned images."""
     bar = Gio.Menu()
     recent = Gio.Menu()
+    pinned = Gio.Menu()
     for title, sections in MENU:
         menu = Gio.Menu()
         for section in sections:
@@ -82,6 +102,9 @@ def build_menu():
                 if entry == "RECENT":
                     sec.append_submenu("Open _Recent", recent)
                     continue
+                if entry == "PINNED":
+                    sec.append_submenu("Open _Pinned", pinned)
+                    continue
                 label, action, accel = entry
                 item = Gio.MenuItem.new(label, action)
                 if accel:
@@ -89,19 +112,34 @@ def build_menu():
                 sec.append_item(item)
             menu.append_section(None, sec)
         bar.append_submenu(title, menu)
-    return bar, recent
+    return bar, recent, pinned
 
 
 class DahliaApp(Gtk.Application):
     def __init__(self):
-        flags = Gio.ApplicationFlags.HANDLES_OPEN
+        flags = Gio.ApplicationFlags.HANDLES_COMMAND_LINE
         if os.environ.get("DAHLIA_NON_UNIQUE"):
             flags |= Gio.ApplicationFlags.NON_UNIQUE
-        super().__init__(application_id=APP_ID, flags=flags)
-        self.window = None
+        # tests run as their own private instance next to a real Dahlia
+        app_id = APP_ID + os.environ.get("DAHLIA_APP_ID_SUFFIX", "")
+        super().__init__(application_id=app_id, flags=flags)
+        self.windows = []
         self.settings = Settings()
         self.recent = RecentImages()
+        self.pins = PinnedImages()
         self.settings_window = None
+        self.set_option_context_parameter_string("[FILE or FOLDER…]")
+        self.set_option_context_summary(
+            f"{APP_NAME} — a minimalist image viewer.\n\n"
+            "  dahlia photo.jpg            open an image (and its folder)\n"
+            "  dahlia ~/Pictures           open the first image in a folder\n"
+            "  dahlia -n a.jpg             open in a new window\n"
+            "  dahlia --pin a.jpg          pin as Important without opening")
+        for name, short, text in OPTIONS:
+            self.add_main_option(name, ord(short) if short else 0, GLib.OptionFlags.NONE,
+                                 GLib.OptionArg.NONE, text, None)
+
+    # ------------------------------------------------------------ startup
 
     def do_startup(self):
         Gtk.Application.do_startup(self)
@@ -119,7 +157,8 @@ class DahliaApp(Gtk.Application):
         Gtk.Window.set_default_icon_name(APP_ID)
 
         for name, fn in (("about", self._about), ("shortcuts", self._shortcuts),
-                         ("settings", self._settings), ("quit", self._quit)):
+                         ("settings", self._settings), ("quit", self._quit),
+                         ("new-window", self._new_window_from_active)):
             action = Gio.SimpleAction.new(name, None)
             action.connect("activate", lambda *_a, fn=fn: fn())
             self.add_action(action)
@@ -128,32 +167,126 @@ class DahliaApp(Gtk.Application):
 
         self._install_dev_hooks()
 
-    def _get_window(self):
-        if self.window is None:
-            menubar, recent_menu = build_menu()
-            self.window = DahliaWindow(self, menubar, recent_menu, self.settings, self.recent)
-            self.window.connect("close-request", self._on_close)
-        return self.window
+    # ------------------------------------------------------------ windows
+
+    @property
+    def window(self):
+        """The window the user is working in."""
+        active = self.get_active_window()
+        if isinstance(active, DahliaWindow):
+            return active
+        return self.windows[-1] if self.windows else None
+
+    def new_window(self):
+        menubar, recent_menu, pinned_menu = build_menu()
+        win = DahliaWindow(self, menubar, recent_menu, pinned_menu,
+                           self.settings, self.recent, self.pins)
+        win.connect("close-request", self._on_close)
+        self.windows.append(win)
+        return win
+
+    def _target_window(self, new=False, opening=False):
+        """Reuse the current window, unless a new one was asked for, or
+        'Open each image in its own window' is on and this one is in use."""
+        current = self.window
+        if new or current is None:
+            return self.new_window()
+        if opening and self.settings["multiple_windows"] and current.files:
+            return self.new_window()
+        return current
+
+    def _new_window_from_active(self):
+        """Ctrl+N: a second window on the same image (handy for comparing)."""
+        path = self.window.current_path if self.window else None
+        win = self.new_window()
+        win.present()
+        if path:
+            win.open_path(path)
+        else:
+            win.canvas.show_message("Open an image with Ctrl+O, or drop one here")
+
+    def _on_close(self, win):
+        if win in self.windows:
+            self.windows.remove(win)
+        return False
 
     def do_activate(self):
-        win = self._get_window()
+        """Started without a command line (e.g. over D-Bus)."""
+        win = self.window or self.new_window()
         win.present()
         if not win.files:
             win.canvas.show_message("Open an image with Ctrl+O, or drop one here")
 
-    def do_open(self, files, _n_files, _hint):
-        win = self._get_window()
-        paths = [f.get_path() for f in files if f.get_path()]
-        win.present()
-        if paths:
-            win.open_path(paths[0])
-        else:
-            win.canvas.show_message(f"{APP_NAME} can only open local files")
+    # ------------------------------------------------------- command line
 
-    def _on_close(self, win):
-        win.loader.shutdown()
-        self.window = None
-        return False
+    def do_handle_local_options(self, options):
+        """Options that only print something are answered here, in the
+        terminal's own process, without starting or contacting Dahlia."""
+        if options.contains("version"):
+            print(f"{APP_NAME} {VERSION}")
+            return 0
+        if options.contains("list-pinned"):
+            for path in PinnedImages().list():
+                print(path)
+            return 0
+        if options.contains("list-recent"):
+            for path, count in RecentImages().top(50):
+                print(f"{count:5d}  {path}")
+            return 0
+        return -1
+
+    def do_command_line(self, cmdline):
+        opts = cmdline.get_options_dict()
+        paths = []
+        for arg in cmdline.get_arguments()[1:]:
+            path = cmdline.create_file_for_arg(arg).get_path()
+            if path and os.path.exists(path):
+                paths.append(path)
+            else:
+                cmdline.printerr_literal(f"dahlia: can't find {arg}\n")
+
+        if opts.contains("pin") or opts.contains("unpin"):
+            pinned = opts.contains("pin")
+            for path in paths:
+                self.pins.set(path, pinned)
+                cmdline.print_literal(f"{'Pinned' if pinned else 'Unpinned'}: {path}\n")
+            return 0 if paths else 1
+
+        if opts.contains("settings"):
+            win = self.window or self.new_window()
+            win.present()
+            if not win.files:
+                win.canvas.show_message("Open an image with Ctrl+O, or drop one here")
+            self._settings()
+            return 0
+
+        new = opts.contains("new-window")
+        targets = []
+        if paths:
+            # several files: each gets its own window when multiple windows are allowed
+            spread = new or self.settings["multiple_windows"]
+            for i, path in enumerate(paths if spread else paths[:1]):
+                win = self._target_window(new=new or i > 0, opening=True)
+                win.present()
+                win.open_path(path)
+                targets.append(win)
+        else:
+            win = self._target_window(new=new)
+            win.present()
+            if not win.files:
+                win.canvas.show_message("Open an image with Ctrl+O, or drop one here")
+            targets.append(win)
+
+        for win in targets:
+            if opts.contains("fullscreen"):
+                win.fullscreen()
+            if opts.contains("slideshow"):
+                GLib.idle_add(lambda w=win: w.start_slideshow() and False)
+        if opts.contains("open-dialog"):
+            targets[-1].on_open()
+        return 0
+
+    # ------------------------------------------------------------ dialogs
 
     def _about(self):
         about_dialog(self.window).present()
@@ -161,14 +294,15 @@ class DahliaApp(Gtk.Application):
     def _shortcuts(self):
         self._settings("shortcuts")
 
-    def _settings(self, page="general"):
-        if self.window is None:
+    def _settings(self, page="viewing"):
+        parent = self.window
+        if parent is None:
             return
         if self.settings_window is not None:
-            self.settings_window.get_child().set_visible_child_name(page)
+            self.settings_window.show_page(page)
             self.settings_window.present()
             return
-        win = SettingsWindow(self.window, self.settings, self.recent, page)
+        win = SettingsWindow(parent, self.settings, self.recent, self.pins, page)
         self.settings_window = win
 
         def closed(*_):
@@ -179,29 +313,31 @@ class DahliaApp(Gtk.Application):
 
         win.connect("close-request", closed)
         win.present()
-        self.window._write_state()
+        parent._write_state()
 
     def _quit(self):
-        if self.window is not None:
-            self.window.close()
+        for win in list(self.windows):
+            win.close()
         self.quit()
 
     def _install_dev_hooks(self):
-        """SIGUSR1 saves a screenshot of the window (used by tools/devkit.py)."""
+        """SIGUSR1 saves screenshots of the window, Settings and open menus
+        (used by tools/devkit.py)."""
         shot = os.environ.get("DAHLIA_SCREENSHOT")
         if not shot:
             return
 
         def on_signal():
-            if self.window is None:
+            win = self.window
+            if win is None:
                 return True
             # extras first: the main window's file appearing means "all done"
             stem = shot[:-4]
             if self.settings_window is not None:
                 save_widget_png(self.settings_window, f"{stem}-settings.png")
-            for i, pop in enumerate(self.window.open_popovers()):
+            for i, pop in enumerate(win.open_popovers()):
                 save_widget_png(pop, f"{stem}-menu{i}.png")
-            ok = self.window.save_screenshot(shot)
+            ok = win.save_screenshot(shot)
             print(f"dahlia: screenshot {'saved' if ok else 'FAILED'}: {shot}",
                   file=sys.stderr, flush=True)
             return True

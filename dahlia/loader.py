@@ -52,18 +52,26 @@ def natural_key(name):
     return [int(t) if t.isdigit() else t.casefold() for t in re.split(r"(\d+)", name)]
 
 
-def list_images(folder):
+def list_images(folder, order="name"):
+    """Images in FOLDER: by name (img2 before img10), or by date modified
+    ("newest" / "oldest")."""
     try:
         with os.scandir(folder) as it:
-            names = [
-                e.name
-                for e in it
+            entries = [
+                e for e in it
                 if not e.name.startswith(".") and is_image_name(e.name) and e.is_file()
             ]
     except OSError:
         return []
-    names.sort(key=natural_key)
-    return [os.path.join(folder, n) for n in names]
+    entries.sort(key=lambda e: natural_key(e.name))
+    if order in ("newest", "oldest"):
+        def mtime(e):
+            try:
+                return e.stat().st_mtime
+            except OSError:
+                return 0
+        entries.sort(key=mtime, reverse=(order == "newest"))   # stable: ties keep name order
+    return [os.path.join(folder, e.name) for e in entries]
 
 
 @dataclass

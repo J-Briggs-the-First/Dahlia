@@ -9,9 +9,9 @@ from fractions import Fraction
 import gi
 
 gi.require_version("Gtk", "4.0")
-from gi.repository import Gio, GLib, Gtk  # noqa: E402
+from gi.repository import Gio, GLib, Gtk, Pango  # noqa: E402
 
-from . import APP_ID, APP_NAME, VERSION  # noqa: E402
+from . import APP_ID, APP_NAME, EXTENSION_UUID, VERSION  # noqa: E402
 
 try:  # Pillow is optional; it only adds camera (EXIF) details.
     from PIL import ExifTags, Image as PILImage
@@ -202,6 +202,7 @@ SHORTCUT_GROUPS = [
         ("Escape", "Leave fullscreen or slideshow"),
     ]),
     ("Image", [
+        ("s", "Pin as Important (gold ★)"),
         ("r", "Rotate right"),
         ("<Shift>r", "Rotate left"),
         ("h", "Flip horizontally"),
@@ -211,6 +212,7 @@ SHORTCUT_GROUPS = [
     ]),
     ("File", [
         ("<Ctrl>o", "Open"),
+        ("<Ctrl>n", "New window"),
         ("<Ctrl>s", "Save"),
         ("<Ctrl><Shift>s", "Export as"),
         ("<Ctrl>p", "Print"),
@@ -220,6 +222,7 @@ SHORTCUT_GROUPS = [
         ("Delete", "Move to Trash"),
         ("<Ctrl>comma", "Settings"),
         ("F1", "This list"),
+        ("<Ctrl>w", "Close window"),
         ("<Ctrl>q", "Quit"),
     ]),
 ]
@@ -256,88 +259,166 @@ def make_default_viewer():
 
 
 class SettingsWindow(Gtk.Window):
-    """A few settings that matter, plus every keyboard shortcut."""
+    """A few settings that matter, on short pages, plus every keyboard shortcut."""
 
-    def __init__(self, parent, settings, recent, page="general"):
+    PAGES = [("viewing", "Viewing"), ("windows", "Windows & Files"),
+             ("pinned", "Pinned & Recent"), ("desktop", "Desktop"),
+             ("shortcuts", "Keyboard Shortcuts")]
+
+    def __init__(self, parent, settings, recent, pins, page="viewing"):
         super().__init__(transient_for=parent, modal=True, title="Settings",
-                         default_width=740, default_height=780)
+                         default_width=860, default_height=640)
         self.add_css_class("dahlia-settings")
         _close_on_escape(self)
         self.settings = settings
         self.recent = recent
+        self.pins = pins
 
-        stack = Gtk.Stack(transition_type=Gtk.StackTransitionType.CROSSFADE)
-        header = Gtk.HeaderBar()
-        header.set_title_widget(Gtk.StackSwitcher(stack=stack))
-        self.set_titlebar(header)
-        stack.add_titled(self._general_page(), "general", "Settings")
-        stack.add_titled(self._shortcuts_page(), "shortcuts", "Keyboard Shortcuts")
-        stack.set_visible_child_name(page)
-        self.set_child(stack)
+        self.set_titlebar(Gtk.HeaderBar())
+        self.stack = Gtk.Stack(transition_type=Gtk.StackTransitionType.CROSSFADE, hexpand=True)
+        builders = {"viewing": self._viewing_page, "windows": self._windows_page,
+                    "pinned": self._pinned_page, "desktop": self._desktop_page,
+                    "shortcuts": self._shortcuts_page}
+        for name, title in self.PAGES:
+            self.stack.add_titled(builders[name](), name, title)
+        sidebar = Gtk.StackSidebar(stack=self.stack)
+        sidebar.set_size_request(190, -1)
+        layout = Gtk.Box()
+        layout.append(sidebar)
+        layout.append(Gtk.Separator(orientation=Gtk.Orientation.VERTICAL))
+        layout.append(self.stack)
+        self.set_child(layout)
+        self.show_page(page)
+
         recent.connect(self._update_recent)
-        self.connect("close-request", lambda *_: recent.disconnect(self._update_recent) or False)
+        pins.connect(self._update_pins)
+        self.connect("close-request", self._on_close)
         self.connect("map", lambda *_: GLib.idle_add(lambda: self.set_focus(None) and False))
 
-    # ------------------------------------------------------------- general
+    def show_page(self, name):
+        if name == "general":
+            name = "viewing"
+        self.stack.set_visible_child_name(name)
 
-    def _general_page(self):
+    def _on_close(self, *_):
+        self.recent.disconnect(self._update_recent)
+        self.pins.disconnect(self._update_pins)
+        return False
+
+    # -------------------------------------------------------------- pages
+
+    def _page(self, *widgets):
         page = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6,
-                       margin_top=18, margin_bottom=18, margin_start=24, margin_end=24)
+                       margin_top=12, margin_bottom=18, margin_start=24, margin_end=24)
+        for w in widgets:
+            page.append(w)
+        scroller = Gtk.ScrolledWindow(vexpand=True, hscrollbar_policy=Gtk.PolicyType.NEVER)
+        scroller.set_child(page)
+        return scroller
 
+    def _viewing_page(self):
         tip = Gtk.Label(
             label="Move the mouse to show the menus and controls; they fade away when you stop. "
-                  "Double-click the picture for fullscreen, and use ← → to move through the folder.",
-            wrap=True, xalign=0)
+                  "Double-click the picture for fullscreen, ← → move through the folder, "
+                  "and S pins the image as Important.",
+            wrap=True, xalign=0, margin_top=8)
         tip.add_css_class("tip")
-        page.append(tip)
+        return self._page(
+            tip,
+            self._heading("Viewing"),
+            self._list(
+                self._row("Hide the controls after", "Seconds without moving the mouse.",
+                          self._spin("hide_after_seconds", "s")),
+                self._row("Order images by", "How ← → move through a folder.",
+                          self._dropdown("order", [("name", "Name"),
+                                                   ("newest", "Newest first"),
+                                                   ("oldest", "Oldest first")])),
+                self._row("Loop around", "After the last image in a folder, carry on from the first.",
+                          self._switch("loop")),
+            ),
+            self._heading("Slideshow"),
+            self._list(
+                self._row("Seconds per image", "F5 starts a slideshow; Esc stops it.",
+                          self._spin("slideshow_seconds", "s")),
+            ),
+        )
 
-        page.append(self._heading("Viewing"))
-        page.append(self._list(
-            self._row("Hide the controls after", "Seconds without moving the mouse.",
-                      self._spin("hide_after_seconds", "s")),
-            self._row("Slideshow speed", "Seconds each image is shown (F5 starts a slideshow).",
-                      self._spin("slideshow_seconds", "s")),
-            self._row("Loop around", "After the last image in a folder, carry on from the first.",
-                      self._switch("loop")),
-        ))
+    def _windows_page(self):
+        return self._page(
+            self._heading("Windows"),
+            self._list(
+                self._row("Open each image in its own window",
+                          "On: every image you open from Files or the terminal gets a new "
+                          "window, so you can have several open at once. "
+                          "Off: one window is reused.",
+                          self._switch("multiple_windows")),
+                self._row("New window", "File ▸ New Window (Ctrl+N) always opens another "
+                          "window on the current image, whichever way this is set.",
+                          Gtk.ShortcutLabel(accelerator="<Ctrl>n")),
+            ),
+            self._heading("Files"),
+            self._list(
+                self._row("Ask before moving to the Trash",
+                          "Delete moves an image to the Trash. You can restore it from the "
+                          "Trash in Files.",
+                          self._switch("confirm_trash")),
+            ),
+        )
 
-        page.append(self._heading("Files"))
-        page.append(self._list(
-            self._row("Ask before moving to the Trash",
-                      "Delete moves an image to the Trash. You can restore it from the Trash in Files.",
-                      self._switch("confirm_trash")),
-        ))
-
-        page.append(self._heading("Recent images"))
+    def _pinned_page(self):
+        self.pins_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
         self.recent_label = Gtk.Label(xalign=0)
         self.recent_label.add_css_class("dim-label")
         self.clear_button = Gtk.Button(label="Clear")
         self.clear_button.connect("clicked", lambda *_: self.recent.clear())
-        page.append(self._list(
-            self._row("Remember the images I view",
-                      "Shown under File ▸ Open Recent, most viewed first. Kept only on this computer.",
-                      self._switch("remember_recent")),
-            self._row_widget(self.recent_label, self.clear_button),
-        ))
+        page = self._page(
+            self._heading("Pinned as Important"),
+            self.pins_box,
+            self._heading("Recent images"),
+            self._list(
+                self._row("Remember the images I view",
+                          "Shown under File ▸ Open Recent and in the top bar, most viewed "
+                          "first. Kept only on this computer.",
+                          self._switch("remember_recent")),
+                self._row_widget(self.recent_label, self.clear_button),
+            ),
+        )
+        self._update_pins()
         self._update_recent()
+        return page
 
-        page.append(self._heading("Default app"))
+    def _desktop_page(self):
+        self.topbar_label = Gtk.Label(xalign=0, wrap=True)
+        self.topbar_label.add_css_class("dim-label")
+        self.topbar_label.add_css_class("caption")
+        self.topbar_switch = Gtk.Switch()
+        self.topbar_switch.connect("notify::active", self._on_topbar_toggled)
+        topbar_texts = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2,
+                               valign=Gtk.Align.CENTER)
+        topbar_texts.append(Gtk.Label(label=f"Show {APP_NAME} in the top bar", xalign=0))
+        topbar_texts.append(self.topbar_label)
+
         self.default_label = Gtk.Label(xalign=0, wrap=True, hexpand=True)
         self.default_button = Gtk.Button(label=f"Make {APP_NAME} the default")
         self.default_button.connect("clicked", self._on_make_default)
-        page.append(self._list(self._row_widget(self.default_label, self.default_button)))
-        self._update_default()
 
         where = os.path.join(GLib.get_user_config_dir(), "dahlia").replace(GLib.get_home_dir(), "~", 1)
-        foot = Gtk.Label(label=f"Changes are saved straight away, in {where}.", xalign=0,
+        foot = Gtk.Label(label=f"Settings are saved straight away, in {where}.", xalign=0,
                          margin_top=12)
         foot.add_css_class("dim-label")
         foot.add_css_class("caption")
-        page.append(foot)
+        page = self._page(
+            self._heading("Top bar"),
+            self._list(self._row_widget(topbar_texts, self.topbar_switch)),
+            self._heading("Default app"),
+            self._list(self._row_widget(self.default_label, self.default_button)),
+            foot,
+        )
+        self._update_topbar()
+        self._update_default()
+        return page
 
-        scroller = Gtk.ScrolledWindow(vexpand=True, hscrollbar_policy=Gtk.PolicyType.NEVER)
-        scroller.set_child(page)
-        return scroller
+    # ------------------------------------------------------------ helpers
 
     @staticmethod
     def _heading(text):
@@ -391,11 +472,95 @@ class SettingsWindow(Gtk.Window):
         switch.connect("notify::active", lambda s, _p: self.settings.__setitem__(key, s.get_active()))
         return switch
 
+    def _dropdown(self, key, choices):
+        values = [v for v, _label in choices]
+        dropdown = Gtk.DropDown.new_from_strings([label for _v, label in choices])
+        dropdown.set_selected(values.index(self.settings[key]))
+        dropdown.connect("notify::selected",
+                         lambda d, _p: self.settings.__setitem__(key, values[d.get_selected()]))
+        return dropdown
+
+    # ------------------------------------------------------------ updates
+
+    def _update_pins(self):
+        box = self.pins_box
+        while (child := box.get_first_child()) is not None:
+            box.remove(child)
+        pinned = self.pins.list()
+        if not pinned:
+            hint = Gtk.Label(label="Nothing pinned yet. Press S, or click the ☆ next to the "
+                                   "file name, to pin an image as Important. Pinned images "
+                                   "are listed under File ▸ Open Pinned and in the top bar.",
+                             xalign=0, wrap=True)
+            hint.add_css_class("dim-label")
+            box.append(self._list(self._row_widget(hint, Gtk.Box())))
+            return
+        rows = []
+        for path in pinned[:12]:
+            texts = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
+            name = Gtk.Label(label=os.path.basename(path), xalign=0,
+                             ellipsize=Pango.EllipsizeMode.MIDDLE)
+            folder = Gtk.Label(label=os.path.dirname(path).replace(GLib.get_home_dir(), "~", 1),
+                               xalign=0, ellipsize=Pango.EllipsizeMode.START)
+            folder.add_css_class("dim-label")
+            folder.add_css_class("caption")
+            texts.append(name)
+            texts.append(folder)
+            unpin = Gtk.Button(icon_name="starred-symbolic", tooltip_text="Unpin")
+            unpin.add_css_class("flat")
+            unpin.add_css_class("pin-star")
+            unpin.add_css_class("pinned")
+            unpin.connect("clicked", lambda _b, p=path: self.pins.set(p, False))
+            rows.append(self._row_widget(texts, unpin))
+        if len(pinned) > 12:
+            more = Gtk.Label(label=f"…and {len(pinned) - 12} more (File ▸ Open Pinned)", xalign=0)
+            more.add_css_class("dim-label")
+            rows.append(self._row_widget(more, Gtk.Box()))
+        box.append(self._list(*rows))
+
     def _update_recent(self):
         n = len(self.recent)
         self.recent_label.set_label("No images remembered yet." if n == 0 else
                                     f"{n} image{'s' if n != 1 else ''} remembered.")
         self.clear_button.set_sensitive(n > 0)
+
+    # top bar (the GNOME Shell extension that install.sh adds)
+
+    @staticmethod
+    def _shell_settings():
+        source = Gio.SettingsSchemaSource.get_default()
+        if source is None or source.lookup("org.gnome.shell", True) is None:
+            return None
+        return Gio.Settings.new("org.gnome.shell")
+
+    def _update_topbar(self):
+        shell = self._shell_settings()
+        installed = os.path.isdir(os.path.join(GLib.get_user_data_dir(), "gnome-shell",
+                                               "extensions", EXTENSION_UUID))
+        self._topbar_updating = True
+        if shell is None:
+            self.topbar_label.set_label("Needs the GNOME desktop.")
+            self.topbar_switch.set_sensitive(False)
+        elif not installed:
+            self.topbar_label.set_label("Install it with ./install.sh, then log out and back in once.")
+            self.topbar_switch.set_sensitive(False)
+        else:
+            self.topbar_label.set_label("A dahlia next to Activities, with your pinned and "
+                                        "most-viewed images one click away.")
+            self.topbar_switch.set_sensitive(True)
+            self.topbar_switch.set_active(EXTENSION_UUID in shell.get_strv("enabled-extensions"))
+        self._topbar_updating = False
+
+    def _on_topbar_toggled(self, switch, _param):
+        if getattr(self, "_topbar_updating", False):
+            return
+        shell = self._shell_settings()
+        if shell is None:
+            return
+        enabled = [u for u in shell.get_strv("enabled-extensions") if u != EXTENSION_UUID]
+        if switch.get_active():
+            enabled.append(EXTENSION_UUID)
+        shell.set_strv("enabled-extensions", enabled)
 
     def _update_default(self):
         if is_default_viewer():

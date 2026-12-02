@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # Install the viewer for the current user (no sudo needed).
 #
-#   ./install.sh               install / update
-#   ./install.sh --default     install and make it the default image viewer
+#   ./install.sh               install / update (with the top-bar extension)
+#   ./install.sh --default     …and make it the default image viewer
+#   ./install.sh --no-topbar   …without the GNOME top-bar extension
 #   ./install.sh --uninstall   remove it again
 #
 # The app's name and ID are read from dahlia/__init__.py, so after a rebrand
@@ -13,13 +14,26 @@ SRC="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 read_const() { sed -n "s/^$1 = \"\(.*\)\"$/\1/p" "$SRC/dahlia/__init__.py"; }
 APP_ID="$(read_const APP_ID)"
 APP_NAME="$(read_const APP_NAME)"
+EXT_UUID="$(read_const EXTENSION_UUID)"
 DATA_HOME="${XDG_DATA_HOME:-$HOME/.local/share}"
 PREFIX="$DATA_HOME/dahlia"
 BIN="$HOME/.local/bin"
 APPS="$DATA_HOME/applications"
 ICONS="$DATA_HOME/icons/hicolor"
+EXT_DIR="$DATA_HOME/gnome-shell/extensions/$EXT_UUID"
 # The ID of the copy that is installed now (it differs after a rebrand).
 OLD_ID="$(cat "$PREFIX/app-id" 2>/dev/null || echo "$APP_ID")"
+
+make_default="" topbar=1 uninstall=""
+for arg in "$@"; do
+  case "$arg" in
+    --default) make_default=1 ;;
+    --no-topbar) topbar="" ;;
+    --uninstall) uninstall=1 ;;
+    -h|--help) sed -n '2,10p' "$0"; exit 0 ;;
+    *) echo "Unknown option: $arg (try --help)" >&2; exit 2 ;;
+  esac
+done
 
 refresh() {
   update-desktop-database -q "$APPS" 2>/dev/null || true
@@ -28,16 +42,36 @@ refresh() {
 
 remove_entry() {  # $1 = app ID
   rm -f "$APPS/$1.desktop"
-  find "$ICONS" -name "$1.*" -delete 2>/dev/null || true
+  find "$ICONS" \( -name "$1.*" -o -name "$1-symbolic.*" \) -delete 2>/dev/null || true
 }
 
-if [[ "${1:-}" == "--uninstall" ]]; then
-  rm -rf "$PREFIX"
+# Turn the top-bar extension on or off in GNOME's list of enabled extensions.
+set_topbar_enabled() {  # $1 = 1 to enable, "" to disable
+  python3 - "$EXT_UUID" "$1" <<'EOF' || true
+import sys
+from gi.repository import Gio
+uuid, on = sys.argv[1], sys.argv[2] == "1"
+source = Gio.SettingsSchemaSource.get_default()
+if source is None or source.lookup("org.gnome.shell", True) is None:
+    sys.exit(0)                      # not GNOME: nothing to do
+s = Gio.Settings.new("org.gnome.shell")
+enabled = [u for u in s.get_strv("enabled-extensions") if u != uuid]
+if on:
+    enabled.append(uuid)
+    s.set_strv("disabled-extensions", [u for u in s.get_strv("disabled-extensions") if u != uuid])
+s.set_strv("enabled-extensions", enabled)
+Gio.Settings.sync()
+EOF
+}
+
+if [[ -n "$uninstall" ]]; then
+  rm -rf "$PREFIX" "$EXT_DIR"
   rm -f "$BIN/dahlia"
   remove_entry "$OLD_ID"
   remove_entry "$APP_ID"
+  set_topbar_enabled ""
   refresh
-  echo "$APP_NAME removed."
+  echo "$APP_NAME removed. (Your settings, pins and recent list are kept in ~/.config/dahlia and ~/.local/state/dahlia.)"
   exit 0
 fi
 
@@ -75,17 +109,34 @@ echo "$APP_ID" > "$PREFIX/app-id"
 for dir in "$SRC"/data/icons/hicolor/*/apps; do
   size="$(basename "$(dirname "$dir")")"
   mkdir -p "$ICONS/$size/apps"
-  cp "$dir"/"$APP_ID".* "$ICONS/$size/apps/"
+  cp "$dir"/"$APP_ID"* "$ICONS/$size/apps/"
 done
-sed "s|^Exec=.*|Exec=$BIN/dahlia %U|" "$SRC/data/$APP_ID.desktop" > "$APPS/$APP_ID.desktop"
+# every Exec line (the app and its New Window / Open / Settings actions)
+sed "s|^Exec=dahlia|Exec=$BIN/dahlia|" "$SRC/data/$APP_ID.desktop" > "$APPS/$APP_ID.desktop"
 refresh
 
-if [[ "${1:-}" == "--default" || -n "$was_default" ]]; then
+if [[ -n "$make_default" || -n "$was_default" ]]; then
   mimes="$(grep '^MimeType=' "$APPS/$APP_ID.desktop" | cut -d= -f2 | tr ';' ' ')"
   # shellcheck disable=SC2086
   xdg-mime default "$APP_ID.desktop" $mimes
   echo "$APP_NAME is now the default image viewer."
 fi
 
-echo "$APP_NAME installed. Find it in Activities, or run: dahlia <image>"
+# GNOME top bar
+if [[ -n "$topbar" ]]; then
+  rm -rf "$EXT_DIR"
+  mkdir -p "$EXT_DIR/icons"
+  for f in metadata.json extension.js stylesheet.css; do
+    sed -e "s|@APP_ID@|$APP_ID|g" -e "s|@APP_NAME@|$APP_NAME|g" "$SRC/gnome-extension/$f" > "$EXT_DIR/$f"
+  done
+  cp "$SRC/data/$APP_ID-symbolic.svg" "$EXT_DIR/icons/dahlia-symbolic.svg"
+  set_topbar_enabled 1
+  echo "Top bar: installed and switched on. It appears the next time GNOME starts:"
+  echo "         log out and back in (on X11 you can also press Alt+F2, type r, press Enter)."
+else
+  rm -rf "$EXT_DIR"
+  set_topbar_enabled ""
+fi
+
+echo "$APP_NAME installed. Find it in Activities, or run: dahlia <image>   (dahlia --help for more)"
 case ":$PATH:" in *":$BIN:"*) ;; *) echo "Note: $BIN is not on your PATH yet (log out and in once).";; esac

@@ -33,16 +33,19 @@ KEYMAP = {
     "r": "rotate-right", "R": "rotate-left", "h": "flip-h", "v": "flip-v",
     "Delete": "trash", "KP_Delete": "trash",
     "F1": "app.shortcuts", "question": "app.shortcuts",
+    "s": "pin",
 }
 
 
 class DahliaWindow(Gtk.ApplicationWindow):
-    def __init__(self, app, menu_model, recent_menu, settings, recent):
+    def __init__(self, app, menu_model, recent_menu, pinned_menu, settings, recent, pins):
         super().__init__(application=app, title=APP_NAME)
         self.add_css_class("dahlia")
         self.settings = settings
         self.recent = recent
+        self.pins = pins
         self.recent_menu = recent_menu
+        self.pinned_menu = pinned_menu
 
         self.loader = ImageLoader()
         self.files = []
@@ -68,8 +71,11 @@ class DahliaWindow(Gtk.ApplicationWindow):
         self._install_actions()
         self._update_ui()
         self._refresh_recent_menu()
+        self._refresh_pinned_menu()
         recent.connect(self._refresh_recent_menu)
+        pins.connect(self._on_pins_changed)
         settings.connect(self._on_setting_changed)
+        self.connect("close-request", self._on_close_request)
 
         # Starts maximised; the maximise / restore button works as usual.
         self.connect("notify::fullscreened", self._on_fullscreen_changed)
@@ -103,7 +109,16 @@ class DahliaWindow(Gtk.ApplicationWindow):
         header.pack_start(self.menubar)
         self.title_label = Gtk.Label(ellipsize=Pango.EllipsizeMode.MIDDLE, max_width_chars=60)
         self.title_label.add_css_class("title")
-        header.set_title_widget(self.title_label)
+        # the star: a quiet outline until the image is pinned as Important
+        self.star = Gtk.Button(icon_name="non-starred-symbolic", action_name="win.pin",
+                               tooltip_text="Pin as Important (S)",
+                               focusable=False, focus_on_click=False)
+        self.star.add_css_class("flat")
+        self.star.add_css_class("pin-star")
+        title_box = Gtk.Box(spacing=4, halign=Gtk.Align.CENTER)
+        title_box.append(self.title_label)
+        title_box.append(self.star)
+        header.set_title_widget(title_box)
         self._track_hover(header)
 
         self.overlay = Gtk.Overlay()
@@ -133,6 +148,15 @@ class DahliaWindow(Gtk.ApplicationWindow):
         )
         self.bar.set_child(self._build_bar())
         self.overlay.add_overlay(self.bar)
+
+        # A small gold star stays in the corner of an Important image while the
+        # bars are hidden.
+        self.pin_badge = Gtk.Image(icon_name="starred-symbolic", pixel_size=18,
+                                   halign=Gtk.Align.END, valign=Gtk.Align.START,
+                                   margin_top=14, margin_end=16, can_target=False,
+                                   visible=False, tooltip_text="Important")
+        self.pin_badge.add_css_class("pin-badge")
+        self.overlay.add_overlay(self.pin_badge)
 
         self.toast_label = Gtk.Label()
         self.toast_label.add_css_class("toast")
@@ -234,6 +258,8 @@ class DahliaWindow(Gtk.ApplicationWindow):
             self.top.remove_css_class("faded")
         else:
             self.top.add_css_class("faded")
+        if hasattr(self, "pin_badge"):
+            self._update_star()
 
     def _on_top_pressed(self, gesture, *_):
         if not self.top_visible:
@@ -274,6 +300,68 @@ class DahliaWindow(Gtk.ApplicationWindow):
             self._restart_slideshow()
         elif key == "remember_recent":
             self._refresh_recent_menu()
+        elif key == "order":
+            self._rescan()
+
+    def _on_close_request(self, *_):
+        self.recent.disconnect(self._refresh_recent_menu)
+        self.pins.disconnect(self._on_pins_changed)
+        self.settings.disconnect(self._on_setting_changed)
+        for source in (self._hide_source, self._slideshow_source, self._toast_source,
+                       self._rescan_source):
+            if source:
+                GLib.source_remove(source)
+        self._hide_source = self._slideshow_source = self._toast_source = 0
+        self._rescan_source = 0
+        if self._monitor is not None:
+            self._monitor.cancel()
+        self.canvas.stop_animation()
+        self.loader.shutdown()
+        return False
+
+    # ====================================================== pinned images
+
+    def toggle_pin(self):
+        path = self.current_path
+        if path is None:
+            return
+        pinned = self.pins.toggle(path)
+        self.show_toast("Pinned as Important" if pinned else "No longer pinned", 1200)
+
+    def _on_pins_changed(self):
+        self._refresh_pinned_menu()
+        self._update_star()
+        self._write_state()
+
+    def _update_star(self):
+        pinned = self.current_path is not None and self.current_path in self.pins
+        self.star.set_icon_name("starred-symbolic" if pinned else "non-starred-symbolic")
+        self.star.set_tooltip_text("Important: click to unpin (S)" if pinned
+                                   else "Pin as Important (S)")
+        if pinned:
+            self.star.add_css_class("pinned")
+        else:
+            self.star.remove_css_class("pinned")
+        action = self.lookup_action("pin")
+        if action is not None:
+            action.set_state(GLib.Variant.new_boolean(pinned))
+        self.pin_badge.set_visible(pinned and not self.top_visible)
+
+    def _refresh_pinned_menu(self):
+        menu = self.pinned_menu
+        menu.remove_all()
+        items = self.pins.list()
+        if not items:
+            empty = Gio.Menu()
+            empty.append("No pinned images — press S or click ☆ to pin one", "win.recent-none")
+            menu.append_section(None, empty)
+            return
+        section = Gio.Menu()
+        for path in items[:20]:
+            item = Gio.MenuItem.new(_menu_label(path), None)
+            item.set_action_and_target_value("win.open-path", GLib.Variant.new_string(path))
+            section.append_item(item)
+        menu.append_section("Important", section)
 
     # ======================================================= recent images
 
@@ -289,10 +377,8 @@ class DahliaWindow(Gtk.ApplicationWindow):
             return
         ranked = Gio.Menu()
         for path, _count in items:
-            folder = os.path.basename(os.path.dirname(path)) or "/"
-            label = f"{os.path.basename(path)}  —  {folder}".replace("_", "__")  # no mnemonics
-            item = Gio.MenuItem.new(label, None)
-            item.set_action_and_target_value("win.open-recent", GLib.Variant.new_string(path))
+            item = Gio.MenuItem.new(_menu_label(path), None)
+            item.set_action_and_target_value("win.open-path", GLib.Variant.new_string(path))
             ranked.append_item(item)
         menu.append_section("Most viewed", ranked)
         tail = Gio.Menu()
@@ -306,6 +392,7 @@ class DahliaWindow(Gtk.ApplicationWindow):
         else:
             self.show_toast("That image has been moved or deleted", 2500)
             self._refresh_recent_menu()
+            self._refresh_pinned_menu()
 
     # =============================================================== actions
 
@@ -334,7 +421,10 @@ class DahliaWindow(Gtk.ApplicationWindow):
             action.connect("activate", lambda _a, _p, fn=fn: fn())
             self.add_action(action)
 
-        open_recent = Gio.SimpleAction.new("open-recent", GLib.VariantType.new("s"))
+        pin = Gio.SimpleAction.new_stateful("pin", None, GLib.Variant.new_boolean(False))
+        pin.connect("activate", lambda *_: self.toggle_pin())
+        self.add_action(pin)
+        open_recent = Gio.SimpleAction.new("open-path", GLib.VariantType.new("s"))
         open_recent.connect("activate", self._on_open_recent)
         self.add_action(open_recent)
         clear_recent = Gio.SimpleAction.new("clear-recent", None)
@@ -368,8 +458,10 @@ class DahliaWindow(Gtk.ApplicationWindow):
             self._enable(name, static)
         self._enable("save", has and self.edited is not None)
         current = self.current_path
-        for name in ("show-in-folder", "open-with", "trash", "copy-path", "file-properties"):
+        for name in ("show-in-folder", "open-with", "trash", "copy-path", "file-properties",
+                     "pin"):
             self._enable(name, current is not None)
+        self._update_star()
 
         if current:
             name = os.path.basename(current)
@@ -409,7 +501,7 @@ class DahliaWindow(Gtk.ApplicationWindow):
             folder, target = path, None
         else:
             folder, target = os.path.dirname(path), path
-        files = list_images(folder)
+        files = list_images(folder, self.settings["order"])
         if target and target not in files:
             files.append(target)  # unusual extension: still show it
         self._watch_folder(folder)
@@ -505,7 +597,7 @@ class DahliaWindow(Gtk.ApplicationWindow):
         if not self.folder:
             return False
         current = self.current_path
-        files = list_images(self.folder)
+        files = list_images(self.folder, self.settings["order"])
         if files == self.files:
             return False
         self.files = files
@@ -632,6 +724,11 @@ class DahliaWindow(Gtk.ApplicationWindow):
                 self._slideshow_source = 0
         self.play_button.set_icon_name(
             "media-playback-pause-symbolic" if on else "media-playback-start-symbolic")
+
+    def start_slideshow(self):
+        action = self.lookup_action("slideshow")
+        if action.get_enabled() and not action.get_state().get_boolean():
+            action.change_state(GLib.Variant.new_boolean(True))
 
     def _restart_slideshow(self):
         if self._slideshow_source:
@@ -937,6 +1034,11 @@ class DahliaWindow(Gtk.ApplicationWindow):
             "maximized": self.is_maximized(),
             "recent": [p for p, _ in self.recent.top()],
             "settings_open": getattr(self.get_application(), "settings_window", None) is not None,
+            "pinned": self.current_path is not None and self.current_path in self.pins,
+            "pins": self.pins.list(),
+            "badge_visible": self.pin_badge.get_visible(),
+            "windows": len(getattr(self.get_application(), "windows", [])),
+            "order": self.settings["order"],
             "edited": self.edited is not None,
             "slideshow": bool(self._slideshow_source),
         }
@@ -950,7 +1052,8 @@ class DahliaWindow(Gtk.ApplicationWindow):
         return [round(pt.x), round(pt.y)] if ok else None
 
     def save_screenshot(self, path):
-        return save_widget_png(self, path)
+        # the window's contents, without the frame the desktop would draw around it
+        return save_widget_png(self.get_child(), path)
 
     def open_popovers(self):
         found = []
@@ -979,6 +1082,12 @@ def save_widget_png(widget, path):
     texture = renderer.render_texture(node, Graphene.Rect().init(0, 0, w, h))
     return texture.save_to_png(path)
 
+
+
+def _menu_label(path):
+    """'name.jpg  —  Folder', with underscores kept literal (not mnemonics)."""
+    folder = os.path.basename(os.path.dirname(path)) or "/"
+    return f"{os.path.basename(path)}  —  {folder}".replace("_", "__")
 
 
 def _texture_value(texture):

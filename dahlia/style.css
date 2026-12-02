@@ -122,3 +122,23 @@ window.dahlia-settings .mouse-key {
   border: 1px solid alpha(currentColor, 0.25);
   background: alpha(currentColor, 0.06);
 }
+
+/* Pin as Important: a quiet outline star that turns gold */
+.pin-star {
+  color: alpha(currentColor, 0.45);
+  min-width: 26px;
+  min-height: 26px;
+  padding: 0;
+}
+.pin-star:hover {
+  color: alpha(currentColor, 0.85);
+}
+.pin-star.pinned,
+.pin-star.pinned:hover {
+  color: @accent;
+}
+.pin-badge {
+  color: @accent;
+  opacity: 0.9;
+  -gtk-icon-shadow: 0 1px 3px rgba(0, 0, 0, 0.7);
+}
