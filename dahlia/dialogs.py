@@ -11,7 +11,7 @@ import gi
 gi.require_version("Gtk", "4.0")
 from gi.repository import Gio, GLib, Gtk, Pango  # noqa: E402
 
-from . import APP_ID, APP_NAME, EXTENSION_UUID, VERSION  # noqa: E402
+from . import APP_ID, APP_NAME, DEFAULT_VIEWER_MIMES, EXTENSION_UUID, VERSION  # noqa: E402
 
 try:  # Pillow is optional; it only adds camera (EXIF) details.
     from PIL import ExifTags, Image as PILImage
@@ -123,6 +123,8 @@ class PropertiesWindow(Gtk.Window):
             rows.append(("Animated", "Yes"))
         if image.scalable:
             rows.append(("Vector", "Yes — rendered to fit the screen"))
+        if image.decoder and image.decoder != "GdkPixbuf":
+            rows.append(("Read with", image.decoder))
         camera = _exif_rows(path)
         if camera:
             rows.append(None)
@@ -198,6 +200,7 @@ SHORTCUT_GROUPS = [
         ("mouse:Drag", "Move around a zoomed image"),
         ("mouse:Double-click", "Fullscreen on / off"),
         ("F11", "Fullscreen on / off"),
+        ("g", "All images in the folder (grid)"),
         ("F5", "Slideshow"),
         ("Escape", "Leave fullscreen or slideshow"),
     ]),
@@ -220,6 +223,7 @@ SHORTCUT_GROUPS = [
         ("<Ctrl>c", "Copy image"),
         ("<Ctrl><Shift>c", "Copy file path"),
         ("Delete", "Move to Trash"),
+        ("<Ctrl>z", "Undo Move to Trash"),
         ("<Ctrl>comma", "Settings"),
         ("F1", "This list"),
         ("<Ctrl>w", "Close window"),
@@ -250,7 +254,8 @@ def make_default_viewer():
     info = _desktop_info()
     if info is None:
         return False
-    for mime in info.get_supported_types() or []:
+    supported = set(info.get_supported_types() or [])
+    for mime in (m for m in DEFAULT_VIEWER_MIMES if m in supported):
         try:
             info.set_as_default_for_type(mime)
         except GLib.Error:

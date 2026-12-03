@@ -1,7 +1,7 @@
 {
   "uuid": "dahlia@j-briggs-the-first.github.io",
   "name": "@APP_NAME@",
-  "description": "@APP_NAME@ in the top bar: a dahlia next to Activities whose menu opens your pinned (Important) and most-viewed images, plus Open, New Window and Settings.",
+  "description": "@APP_NAME@ in the top bar: a dahlia next to Activities whose menu opens your starred and most-viewed images, plus Open, New Window and Settings.",
   "shell-version": ["45", "46", "47", "48"],
   "url": "https://github.com/J-Briggs-the-First/Dahlia",
   "version": 1,

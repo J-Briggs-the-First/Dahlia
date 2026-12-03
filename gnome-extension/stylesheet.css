@@ -1,4 +1,4 @@
-/* Pinned (Important) images get a gold star, like the one in the viewer. */
+/* Starred images get a gold star, like the one in the viewer. */
 .dahlia-pinned .popup-menu-icon {
   color: #f0af2f;
 }

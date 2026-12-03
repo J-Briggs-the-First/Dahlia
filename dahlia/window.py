@@ -14,8 +14,10 @@ from gi.repository import Gdk, GdkPixbuf, Gio, GLib, GObject, Graphene, Gtk, Pan
 
 from . import APP_NAME  # noqa: E402
 from .canvas import WHEEL_STEP, ImageCanvas  # noqa: E402
+from . import jpegtools, trash  # noqa: E402
 from .dialogs import PropertiesWindow  # noqa: E402
-from .loader import MIME_TYPES, WRITABLE_FORMATS, ImageLoader, list_images  # noqa: E402
+from .grid import FolderGrid  # noqa: E402
+from .loader import ALL_EXTENSIONS, MIME_TYPES, WRITABLE_FORMATS, ImageLoader, list_images  # noqa: E402
 
 
 # Plain keys handled directly (so nothing in the window can steal them).
@@ -33,7 +35,7 @@ KEYMAP = {
     "r": "rotate-right", "R": "rotate-left", "h": "flip-h", "v": "flip-v",
     "Delete": "trash", "KP_Delete": "trash",
     "F1": "app.shortcuts", "question": "app.shortcuts",
-    "s": "pin",
+    "s": "pin", "g": "grid",
 }
 
 
@@ -69,6 +71,9 @@ class DahliaWindow(Gtk.ApplicationWindow):
         self._size_to_screen()
         self._build_ui(menu_model)
         self._install_actions()
+        self._undo_trash = None
+        self._enable("undo", False)          # until something is moved to the Trash
+        self.collection = None               # e.g. "Starred": a list of images, not a folder
         self._update_ui()
         self._refresh_recent_menu()
         self._refresh_pinned_menu()
@@ -128,6 +133,13 @@ class DahliaWindow(Gtk.ApplicationWindow):
         self.canvas.connect("double-click", lambda *_: self.on_fullscreen())
         self.overlay.set_child(self.canvas)
 
+        # The folder grid (G) sits over the picture, under the bars and messages.
+        self.grid = FolderGrid()
+        self.grid.set_visible(False)
+        self.grid.connect("chosen", self._on_grid_chosen)
+        self.grid.selection.connect("notify::selected", lambda *_: self._write_state())
+        self.overlay.add_overlay(self.grid)
+
         # Faded with CSS rather than a Gtk.Revealer: menus can't open from
         # inside a Revealer.
         header.set_valign(Gtk.Align.START)
@@ -149,22 +161,22 @@ class DahliaWindow(Gtk.ApplicationWindow):
         self.bar.set_child(self._build_bar())
         self.overlay.add_overlay(self.bar)
 
-        # A small gold star stays in the corner of an Important image while the
-        # bars are hidden.
-        self.pin_badge = Gtk.Image(icon_name="starred-symbolic", pixel_size=18,
-                                   halign=Gtk.Align.END, valign=Gtk.Align.START,
-                                   margin_top=14, margin_end=16, can_target=False,
-                                   visible=False, tooltip_text="Important")
-        self.pin_badge.add_css_class("pin-badge")
-        self.overlay.add_overlay(self.pin_badge)
-
+        # Messages ("Saved", "Moved to Trash" with Undo …) at the top centre.
         self.toast_label = Gtk.Label()
-        self.toast_label.add_css_class("toast")
+        self.toast_button = Gtk.Button(visible=False, focusable=False)
+        self.toast_button.add_css_class("flat")
+        self.toast_button.add_css_class("toast-action")
+        self.toast_button.connect("clicked", self._on_toast_action)
+        self._toast_action = None
+        toast_box = Gtk.Box(spacing=14)
+        toast_box.add_css_class("toast")
+        toast_box.append(self.toast_label)
+        toast_box.append(self.toast_button)
         self.toast = Gtk.Revealer(
             transition_type=Gtk.RevealerTransitionType.CROSSFADE, transition_duration=180,
             valign=Gtk.Align.START, halign=Gtk.Align.CENTER, margin_top=64, can_target=False,
         )
-        self.toast.set_child(self.toast_label)
+        self.toast.set_child(toast_box)
         self.overlay.add_overlay(self.toast)
         self.set_child(self.overlay)
 
@@ -235,6 +247,7 @@ class DahliaWindow(Gtk.ApplicationWindow):
         center.append(group(self.play_button))
 
         end = Gtk.Box(spacing=2)
+        end.append(button("view-grid-symbolic", "win.grid", "All images in the folder (G)"))
         end.append(button("document-properties-symbolic", "win.image-properties", "Properties (Ctrl+I)"))
         end.append(button("user-trash-symbolic", "win.trash", "Move to Trash (Delete)"))
         self.fullscreen_button = button("view-fullscreen-symbolic", "win.fullscreen", "Fullscreen (F11)")
@@ -258,8 +271,6 @@ class DahliaWindow(Gtk.ApplicationWindow):
             self.top.remove_css_class("faded")
         else:
             self.top.add_css_class("faded")
-        if hasattr(self, "pin_badge"):
-            self._update_star()
 
     def _on_top_pressed(self, gesture, *_):
         if not self.top_visible:
@@ -317,7 +328,31 @@ class DahliaWindow(Gtk.ApplicationWindow):
             self._monitor.cancel()
         self.canvas.stop_animation()
         self.loader.shutdown()
+        self.grid.shutdown()
         return False
+
+    # ========================================================= folder grid
+
+    def toggle_grid(self):
+        if self.grid.get_visible():
+            self.hide_grid()
+        elif self.files:
+            self.grid.set_files(self.files, self.index)
+            self.grid.set_visible(True)
+            self.grid.view.grab_focus()
+            self.grid.focus_current()
+            self._write_state()
+
+    def hide_grid(self):
+        self.grid.set_visible(False)
+        self.canvas.grab_focus()
+        self._write_state()
+
+    def _on_grid_chosen(self, _grid, index):
+        self.hide_grid()
+        if index != self.index:
+            self._direction = 1 if index > self.index else -1
+            self.go_to(index)
 
     # ====================================================== pinned images
 
@@ -345,7 +380,6 @@ class DahliaWindow(Gtk.ApplicationWindow):
         action = self.lookup_action("pin")
         if action is not None:
             action.set_state(GLib.Variant.new_boolean(pinned))
-        self.pin_badge.set_visible(pinned and not self.top_visible)
 
     def _refresh_pinned_menu(self):
         menu = self.pinned_menu
@@ -361,7 +395,11 @@ class DahliaWindow(Gtk.ApplicationWindow):
             item = Gio.MenuItem.new(_menu_label(path), None)
             item.set_action_and_target_value("win.open-path", GLib.Variant.new_string(path))
             section.append_item(item)
-        menu.append_section("Important", section)
+        menu.append_section("Starred", section)
+        together = Gio.Menu()
+        together.append("Show All Starred", "win.show-starred")
+        together.append("Slideshow of Starred", "app.starred-slideshow")
+        menu.append_section(None, together)
 
     # ======================================================= recent images
 
@@ -388,7 +426,7 @@ class DahliaWindow(Gtk.ApplicationWindow):
     def _on_open_recent(self, _action, param):
         path = param.get_string()
         if os.path.isfile(path):
-            self.open_path(path)
+            self.open_or_focus(path)
         else:
             self.show_toast("That image has been moved or deleted", 2500)
             self._refresh_recent_menu()
@@ -401,7 +439,9 @@ class DahliaWindow(Gtk.ApplicationWindow):
             "open": self.on_open, "save": self.on_save, "save-as": self.on_save_as,
             "print": self.on_print, "wallpaper": self.on_wallpaper,
             "show-in-folder": self.on_show_in_folder, "open-with": self.on_open_with,
-            "trash": self.on_trash, "close": lambda: self.close(),
+            "trash": self.on_trash, "undo": self.on_undo, "close": lambda: self.close(),
+            "show-starred": lambda: self.open_collection(self.pins.list(), "Starred"),
+            "grid": self.toggle_grid,
             "copy": self.on_copy, "copy-path": self.on_copy_path,
             "rotate-left": lambda: self.transform("ccw"),
             "rotate-right": lambda: self.transform("cw"),
@@ -465,7 +505,8 @@ class DahliaWindow(Gtk.ApplicationWindow):
 
         if current:
             name = os.path.basename(current)
-            self.title_label.set_label(("● " if self.edited is not None else "") + name)
+            shown = f"{self.collection}  ·  {name}" if self.collection else name
+            self.title_label.set_label(("● " if self.edited is not None else "") + shown)
             self.set_title(f"{name} — {APP_NAME}")
         else:
             self.title_label.set_label(APP_NAME)
@@ -475,7 +516,8 @@ class DahliaWindow(Gtk.ApplicationWindow):
     def _update_info(self):
         parts = []
         if self.files and self.index >= 0:
-            parts.append(f"{self.index + 1} / {len(self.files)}")
+            parts.append(f"{self.index + 1} / {len(self.files)}"
+                         + (f" {self.collection.lower()}" if self.collection else ""))
         if self.image is not None and not self.image.error:
             pb = self.edited
             w, h = (pb.get_width(), pb.get_height()) if pb else (self.image.width, self.image.height)
@@ -497,6 +539,7 @@ class DahliaWindow(Gtk.ApplicationWindow):
 
     def open_path(self, path):
         path = os.path.abspath(path)
+        self.collection = None
         if os.path.isdir(path):
             folder, target = path, None
         else:
@@ -514,6 +557,31 @@ class DahliaWindow(Gtk.ApplicationWindow):
             self._update_ui()
             return
         self.go_to(files.index(target) if target else 0)
+
+    def open_collection(self, paths, name):
+        """Step through PATHS (from any folders) as one set, e.g. your starred images."""
+        paths = [p for p in paths if os.path.isfile(p)]
+        if not paths:
+            self.show_toast(f"No {name.lower()} images yet", 2000)
+            return False
+        self._watch_folder(None)
+        self.collection = name
+        self.files = paths
+        self.go_to(0)
+        return True
+
+    def open_or_focus(self, path):
+        """Open PATH here, unless a window already shows it: then bring that
+        window to the front instead of opening it twice."""
+        app = self.get_application()
+        other = app.window_showing(path) if app is not None else None
+        if other is not None:
+            other.present()
+            if other is not self:
+                other.show_toast("Already open in this window", 1500)
+            return other
+        self.open_path(path)
+        return self
 
     def go(self, step):
         if not self.files:
@@ -540,6 +608,8 @@ class DahliaWindow(Gtk.ApplicationWindow):
         path = self.files[index]
         self._want = path
         self._update_ui()                 # title and counter change at once
+        if not self._by_slideshow:
+            self.show_controls()          # the bars come up for the usual time
         self.loader.load(path, self._on_loaded)
 
     def _on_loaded(self, image):
@@ -576,6 +646,9 @@ class DahliaWindow(Gtk.ApplicationWindow):
         self.folder = folder
         if self._monitor is not None:
             self._monitor.cancel()
+            self._monitor = None
+        if folder is None:
+            return
         try:
             self._monitor = Gio.File.new_for_path(folder).monitor_directory(
                 Gio.FileMonitorFlags.WATCH_MOVES, None)
@@ -601,6 +674,8 @@ class DahliaWindow(Gtk.ApplicationWindow):
         if files == self.files:
             return False
         self.files = files
+        if self.grid.get_visible():
+            self.grid.set_files(files, files.index(current) if current in files else 0)
         if current in files:
             self.index = files.index(current)
             self._update_ui()
@@ -622,6 +697,15 @@ class DahliaWindow(Gtk.ApplicationWindow):
         if Gdk.keyval_name(keyval) in ("F10", "Alt_L", "Alt_R"):
             self._activity()              # bring the menus back for the keyboard
             return False
+        if self.grid.get_visible():
+            # arrows, Enter, Home/End… move through the grid; G and Esc close it
+            if state & (Gdk.ModifierType.CONTROL_MASK | Gdk.ModifierType.ALT_MASK):
+                return False
+            name = Gdk.keyval_name(keyval)
+            if name in ("Escape", "g"):
+                self.hide_grid()
+                return True
+            return self.grid.handle_key(name)
         if state & (Gdk.ModifierType.CONTROL_MASK | Gdk.ModifierType.ALT_MASK
                     | Gdk.ModifierType.SUPER_MASK):
             return False                  # leave Ctrl/Alt combos to the menu accelerators
@@ -654,7 +738,7 @@ class DahliaWindow(Gtk.ApplicationWindow):
     def _on_drop(self, _target, value, *_):
         files = value.get_files()
         if files and files[0].get_path():
-            self.open_path(files[0].get_path())
+            self.open_or_focus(files[0].get_path())
             return True
         return False
 
@@ -668,11 +752,16 @@ class DahliaWindow(Gtk.ApplicationWindow):
         self._activity()
 
     def _activity(self):
+        """The mouse moved: bars and cursor come back."""
+        self.show_controls()
+        self.canvas.set_cursor_hidden(False)
+
+    def show_controls(self):
+        """Bars up for the usual time (the cursor stays as it is)."""
         if not self.bar.get_reveal_child():
             self.bar.set_reveal_child(True)
             self._set_top_visible(True)
             self._write_state()
-        self.canvas.set_cursor_hidden(False)
         self._schedule_hide(self._hide_ms)
 
     @property
@@ -695,18 +784,30 @@ class DahliaWindow(Gtk.ApplicationWindow):
         self._write_state()
         return False
 
-    def show_toast(self, text, ms=1500):
+    def show_toast(self, text, ms=1500, action=None, action_label="Undo"):
+        """A short message; with ACTION it carries a button (e.g. Undo)."""
         self.toast_label.set_label(text)
+        self._toast_action = action
+        self.toast_button.set_label(action_label)
+        self.toast_button.set_visible(action is not None)
+        self.toast.set_can_target(action is not None)
         self.toast.set_reveal_child(True)
         if self._toast_source:
             GLib.source_remove(self._toast_source)
 
         def hide():
             self._toast_source = 0
+            self._toast_action = None
             self.toast.set_reveal_child(False)
+            self.toast.set_can_target(False)
             return False
 
         self._toast_source = GLib.timeout_add(ms, hide)
+
+    def _on_toast_action(self, *_):
+        action, self._toast_action = self._toast_action, None
+        if action is not None:
+            action()
 
     # ============================================================ slideshow
 
@@ -724,6 +825,7 @@ class DahliaWindow(Gtk.ApplicationWindow):
                 self._slideshow_source = 0
         self.play_button.set_icon_name(
             "media-playback-pause-symbolic" if on else "media-playback-start-symbolic")
+        self._write_state()
 
     def start_slideshow(self):
         action = self.lookup_action("slideshow")
@@ -782,6 +884,9 @@ class DahliaWindow(Gtk.ApplicationWindow):
             pb = pb.flip(True)
         else:
             pb = pb.flip(False)
+        if self.edited is None:
+            self.edits = []                  # turns and flips since the file was loaded
+        self.edits.append(kind)
         self.edited = pb
         self.canvas.set_pixbuf(pb)
         self._update_ui()
@@ -798,6 +903,8 @@ class DahliaWindow(Gtk.ApplicationWindow):
         images = Gtk.FileFilter(name="Images")
         for mime in MIME_TYPES:
             images.add_mime_type(mime)
+        for ext in sorted(ALL_EXTENSIONS):
+            images.add_suffix(ext)
         store.append(images)
         everything = Gtk.FileFilter(name="All files")
         everything.add_pattern("*")
@@ -815,7 +922,7 @@ class DahliaWindow(Gtk.ApplicationWindow):
             except GLib.Error:
                 return
             if f and f.get_path():
-                self.open_path(f.get_path())
+                self.open_or_focus(f.get_path())
 
         dialog.open(self, None, done)
 
@@ -843,6 +950,21 @@ class DahliaWindow(Gtk.ApplicationWindow):
     def on_save(self):
         path = self.current_path
         if self.edited is None or path is None:
+            return
+        if self.image.format_name == "jpeg" and getattr(self, "edits", None):
+            # A JPEG only turned or flipped: change its orientation tag rather
+            # than re-encode the photo, so nothing is lost.
+            try:
+                new = jpegtools.compose(jpegtools.read_orientation(path), self.edits)
+                jpegtools.set_orientation(path, new)
+            except (jpegtools.JpegError, OSError) as e:
+                self.show_toast(f"Couldn’t save: {e}", 3500)
+                return
+            self.show_toast("Saved — losslessly, the photo itself wasn’t re-encoded", 2200)
+            self.edited = None
+            self.edits = []
+            self.loader.invalidate(path)
+            self.go_to(self.index)           # reload: shown the new way round from the file
             return
         try:
             self._save_pixbuf(self.edited, path)
@@ -986,7 +1108,9 @@ class DahliaWindow(Gtk.ApplicationWindow):
         self.loader.invalidate(path)
         idx = self.index
         self.files.remove(path)
-        self.show_toast(f"Moved “{os.path.basename(path)}” to Trash")
+        self._undo_trash = path
+        self._enable("undo", True)
+        self.show_toast(f"Moved “{os.path.basename(path)}” to Trash", 6000, action=self.on_undo)
         if self.files:
             self.go_to(min(idx, len(self.files) - 1))
         else:
@@ -995,6 +1119,24 @@ class DahliaWindow(Gtk.ApplicationWindow):
             self.edited = None
             self.canvas.show_message("No images left in this folder")
             self._update_ui()
+
+    def on_undo(self):
+        """Ctrl+Z, or Undo in the message: bring back the last image moved to the Trash."""
+        path = getattr(self, "_undo_trash", None)
+        if not path:
+            return
+        self._undo_trash = None
+        self._enable("undo", False)
+        try:
+            ok = trash.restore(path)
+        except OSError as e:
+            self.show_toast(f"Couldn’t restore it: {e.strerror or e}. It’s still in the Trash.", 4000)
+            return
+        if not ok:
+            self.show_toast("Couldn’t restore it. It’s still in the Trash.", 3500)
+            return
+        self.open_path(path)
+        self.show_toast(f"Restored “{os.path.basename(path)}”", 1800)
 
     def on_copy(self):
         pb = self.display_pixbuf
@@ -1036,11 +1178,15 @@ class DahliaWindow(Gtk.ApplicationWindow):
             "settings_open": getattr(self.get_application(), "settings_window", None) is not None,
             "pinned": self.current_path is not None and self.current_path in self.pins,
             "pins": self.pins.list(),
-            "badge_visible": self.pin_badge.get_visible(),
             "windows": len(getattr(self.get_application(), "windows", [])),
             "order": self.settings["order"],
             "edited": self.edited is not None,
             "slideshow": bool(self._slideshow_source),
+            "cursor_hidden": self.canvas.cursor_hidden,
+            "undo_available": bool(getattr(self, "_undo_trash", None)),
+            "collection": self.collection,
+            "grid_visible": self.grid.get_visible(),
+            "grid_selected": self.grid.selected_index() if self.grid.get_visible() else -1,
         }
         tmp = self._state_file + ".tmp"
         with open(tmp, "w") as fh:

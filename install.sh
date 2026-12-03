@@ -116,7 +116,8 @@ sed "s|^Exec=dahlia|Exec=$BIN/dahlia|" "$SRC/data/$APP_ID.desktop" > "$APPS/$APP
 refresh
 
 if [[ -n "$make_default" || -n "$was_default" ]]; then
-  mimes="$(grep '^MimeType=' "$APPS/$APP_ID.desktop" | cut -d= -f2 | tr ';' ' ')"
+  # everyday photo and web formats only: design files and camera RAW keep their own apps
+  mimes="$(cd "$SRC" && python3 -c 'from dahlia import DEFAULT_VIEWER_MIMES as m; print(" ".join(m))')"
   # shellcheck disable=SC2086
   xdg-mime default "$APP_ID.desktop" $mimes
   echo "$APP_NAME is now the default image viewer."

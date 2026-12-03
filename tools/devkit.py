@@ -9,7 +9,9 @@
   devkit.py test                automated smoke test: real key presses in an off-screen display
   devkit.py rebrand …           new name, app ID, icon or icon colour in one step (see: rebrand --help)
   devkit.py screens IMAGE…      README screenshots: screens/1.jpg, 2.jpg … (1 shows the controls)
-  devkit.py topbar              try the top-bar extension in a GNOME Shell window, without logging out
+  devkit.py formats [DIR] [--from IMAGE]   one sample of every format Dahlia opens (PSD, AI, RAW, JXL…)
+  devkit.py topbar [--shot PNG] try the top-bar extension in a GNOME Shell window, without logging out
+                                (--shot: off-screen, click the dahlia, save the open menu)
 """
 
 import json
@@ -17,6 +19,7 @@ import math
 import os
 import shutil
 import signal
+import struct
 import subprocess
 import sys
 import tempfile
@@ -303,7 +306,8 @@ class Headless:
                         DAHLIA_STATE_FILE=self.state_file,
                         DAHLIA_SCREENSHOT=self.shot_file, NO_AT_BRIDGE="1",
                         GSK_RENDERER="cairo", GDK_DEBUG="no-portals", GTK_A11Y="none",
-                        XDG_CONFIG_HOME=self.config_home, XDG_STATE_HOME=self.state_home)
+                        XDG_CONFIG_HOME=self.config_home, XDG_STATE_HOME=self.state_home,
+                        XDG_DATA_HOME=os.path.join(self.tmp, "data"))   # a private Trash too
         self.env.pop("WAYLAND_DISPLAY", None)
         self.log = open(os.path.join(self.tmp, "app.log"), "w")
         self.app = subprocess.Popen(
@@ -428,12 +432,265 @@ def cmd_shot(args):
     return 0
 
 
+# -------------------------------------------------------------------- formats
+
+# (file name, what it shows, animated?)
+FORMAT_SAMPLES = [
+    ("photo.jpg", "JPEG", False), ("photo.png", "PNG", False),
+    ("animated.gif", "GIF, animated", True), ("animated.png", "APNG, animated", True),
+    ("photo.webp", "WebP", False), ("animated.webp", "WebP, animated", True),
+    ("vector.svg", "SVG (vector)", False), ("photo.avif", "AVIF", False),
+    ("photo.jxl", "JPEG XL", False), ("photo.psd", "Adobe Photoshop", False),
+    ("artwork.ai", "Adobe Illustrator", False), ("artwork.eps", "EPS (PostScript)", False),
+    ("document.pdf", "PDF (first page)", False), ("camera.dng", "Adobe DNG (camera RAW)", False),
+    ("photo.tiff", "TIFF", False), ("photo.bmp", "BMP", False), ("icon.ico", "Windows icon", False),
+    ("photo.tga", "Targa", False), ("photo.jp2", "JPEG 2000", False), ("photo.qoi", "QOI", False),
+    ("texture.dds", "DirectDraw Surface", False), ("photo.exr", "OpenEXR (HDR)", False),
+    ("photo.hdr", "Radiance HDR", False), ("photo.pcx", "PCX", False), ("photo.sgi", "SGI", False),
+    ("photo.ppm", "Netpbm PPM", False), ("mono.xbm", "X bitmap", False),
+]
+
+
+def _sample_source(src):
+    from PIL import Image, ImageDraw, ImageFont
+    if src:
+        im = Image.open(src).convert("RGB")
+        im.thumbnail((1600, 1600))
+        return im
+    im = Image.new("RGB", (1600, 1000))
+    d = ImageDraw.Draw(im)
+    for y in range(1000):     # a dusk gradient with a horizon
+        t = y / 999
+        d.line([(0, y), (1600, y)], fill=(int(40 + 180 * t), int(40 + 90 * t), int(110 - 40 * t)))
+    d.polygon([(0, 760), (420, 520), (760, 700), (1120, 480), (1600, 760), (1600, 1000), (0, 1000)],
+              fill=(25, 22, 30))
+    d.ellipse([1180, 260, 1320, 400], fill=(255, 214, 120))
+    return im
+
+
+def _write_psd(im, path):
+    """A flattened 8-bit RGB Photoshop file (the merged image every PSD carries)."""
+    im = im.convert("RGB")
+    w, h = im.size
+    with open(path, "wb") as fh:
+        fh.write(b"8BPS" + struct.pack(">H6xHIIHH", 1, 3, h, w, 8, 3))
+        fh.write(struct.pack(">I", 0) * 3)            # colour mode, resources, layers: none
+        fh.write(struct.pack(">H", 0))                # raw (uncompressed) image data
+        for band in im.split():                       # planar: all R, then G, then B
+            fh.write(band.tobytes())
+
+
+def _write_dng(im, path):
+    """A DNG laid out like a camera's: a small RGB thumbnail first (all most
+    viewers show), plus a full-size JPEG preview further in the file."""
+    import io
+    thumb = im.copy()
+    thumb.thumbnail((256, 256))
+    tw, th = thumb.size
+    jpeg = io.BytesIO()
+    im.save(jpeg, "JPEG", quality=92)
+    jpeg = jpeg.getvalue()
+    tdata = thumb.tobytes()
+
+    def ifd(entries, next_off):
+        out = struct.pack("<H", len(entries))
+        for tag, typ, count, value in sorted(entries):
+            out += struct.pack("<HHI", tag, typ, count) + struct.pack("<I", value)
+        return out + struct.pack("<I", next_off)
+
+    SHORT, LONG = 3, 4
+    n0 = 12
+    ifd0_off = 8
+    ifd0_len = 2 + 12 * n0 + 4
+    bps_off = ifd0_off + ifd0_len
+    thumb_off = bps_off + 6
+    ifd1_off = thumb_off + len(tdata)
+    jpeg_off = ifd1_off + 2 + 12 * 3 + 4
+    ifd0 = ifd([
+        (254, LONG, 1, 1),                      # NewSubfileType: reduced-size image
+        (256, LONG, 1, tw), (257, LONG, 1, th),
+        (258, SHORT, 3, bps_off),               # BitsPerSample 8,8,8
+        (259, SHORT, 1, 1),                     # no compression
+        (262, SHORT, 1, 2),                     # RGB
+        (273, LONG, 1, thumb_off),
+        (274, SHORT, 1, 1),                     # Orientation
+        (277, SHORT, 1, 3), (278, LONG, 1, th), (279, LONG, 1, len(tdata)),
+        (50706, 1, 4, 0x00000401),              # DNGVersion 1.4.0.0
+    ], ifd1_off)
+    ifd1 = ifd([(259, SHORT, 1, 6), (513, LONG, 1, jpeg_off), (514, LONG, 1, len(jpeg))], 0)
+    with open(path, "wb") as fh:
+        fh.write(b"II*\x00" + struct.pack("<I", ifd0_off) + ifd0)
+        fh.write(struct.pack("<HHH", 8, 8, 8) + tdata + ifd1 + jpeg)
+
+
+def _write_vector_svg(path):
+    rings = []
+    import math
+    for r, n, op in ((300, 14, 0.55), (215, 12, 0.8), (130, 9, 1.0)):
+        for i in range(n):
+            a = math.radians(i * 360 / n + (12 if n == 12 else 0))
+            x, y = 800 + math.cos(a) * r * 0.55, 500 + math.sin(a) * r * 0.55
+            rings.append(f'<ellipse cx="{x:.1f}" cy="{y:.1f}" rx="{r * 0.5:.1f}" ry="{r * 0.17:.1f}" '
+                         f'transform="rotate({math.degrees(a):.1f} {x:.1f} {y:.1f})" '
+                         f'fill="url(#petal)" opacity="{op}"/>')
+    with open(path, "w") as fh:
+        fh.write(f"""<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="1000" viewBox="0 0 1600 1000">
+  <defs>
+    <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#1b1530"/><stop offset="1" stop-color="#6b3a5e"/>
+    </linearGradient>
+    <linearGradient id="petal" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#ffd36b"/><stop offset="1" stop-color="#c46a12"/>
+    </linearGradient>
+  </defs>
+  <rect width="1600" height="1000" fill="url(#sky)"/>
+  {''.join(rings)}
+  <circle cx="800" cy="500" r="48" fill="#3a1d08"/>
+  <text x="800" y="940" font-family="sans-serif" font-size="44" fill="#f3e6d0" text-anchor="middle">SVG — pure vector, sharp at any zoom</text>
+</svg>""")
+
+
+def _write_cairo(im, path, kind):
+    """A vector page (PDF / Illustrator / EPS) with the photo placed on it,
+    a frame and a caption drawn as real vector shapes and text."""
+    import cairo
+    w, h = 800, 520                          # points
+    if kind == "eps":
+        surf = cairo.PSSurface(path, w, h)
+        surf.set_eps(True)
+    else:
+        surf = cairo.PDFSurface(path, w, h)
+        surf.set_metadata(cairo.PDFMetadata.CREATOR, "Dahlia DevKit")
+    cr = cairo.Context(surf)
+    cr.set_source_rgb(0.08, 0.07, 0.1)
+    cr.paint()
+    rgba = im.convert("RGBA").resize((720, int(720 * im.height / im.width)))
+    r, g, b, a = rgba.split()
+    from PIL import Image as _I
+    data = bytearray(_I.merge("RGBA", (b, g, r, a)).tobytes())
+    img = cairo.ImageSurface.create_for_data(data, cairo.FORMAT_ARGB32, rgba.width, rgba.height)
+    scale = min(720 / rgba.width, 400 / rgba.height)
+    cr.save()
+    cr.translate(40, 30)
+    cr.scale(scale, scale)
+    cr.set_source_surface(img, 0, 0)
+    cr.paint()
+    cr.restore()
+    cr.set_source_rgb(0.94, 0.69, 0.18)
+    cr.set_line_width(4)
+    cr.rectangle(40, 30, rgba.width * scale, rgba.height * scale)
+    cr.stroke()
+    cr.select_font_face("Sans", cairo.FONT_SLANT_NORMAL, cairo.FONT_WEIGHT_BOLD)
+    cr.set_font_size(26)
+    label = {"ai": "Adobe Illustrator (.ai)", "eps": "Encapsulated PostScript (.eps)",
+             "pdf": "PDF document — page 1"}[kind]
+    ext = cr.text_extents(label)
+    cr.move_to((w - ext.width) / 2, h - 40)
+    cr.show_text(label)
+    cr.show_page()
+    if kind != "eps":                        # a second page, to show only page 1 is used
+        cr.set_source_rgb(1, 1, 1)
+        cr.paint()
+        cr.show_page()
+    surf.finish()
+
+
+def make_format_samples(out, src=None, log=True):
+    """Write FORMAT_SAMPLES into OUT. Returns the list of files written."""
+    from PIL import Image, ImageEnhance
+    os.makedirs(out, exist_ok=True)
+    base = _sample_source(src)
+    made = []
+
+    def p(name):
+        return os.path.join(out, name)
+
+    def ffmpeg(name, *codec):
+        tmp = p(".ffmpeg-src.png")
+        base.save(tmp)
+        subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", tmp, *codec, p(name)], check=True)
+        os.remove(tmp)
+
+    frames = []                              # a slow push-in for the animations
+    for i in range(16):
+        k = 1 + i * 0.012
+        w, h = base.size
+        cw, ch = int(w / k), int(h / k)
+        f = base.crop(((w - cw) // 2, (h - ch) // 2, (w + cw) // 2, (h + ch) // 2)).resize((800, int(800 * h / w)))
+        frames.append(ImageEnhance.Brightness(f).enhance(0.85 + 0.15 * abs(8 - i) / 8))
+
+    writers = {
+        "photo.jpg": lambda: base.save(p("photo.jpg"), quality=92),
+        "photo.png": lambda: base.save(p("photo.png")),
+        "animated.gif": lambda: frames[0].save(p("animated.gif"), save_all=True,
+                                              append_images=frames[1:], duration=90, loop=0),
+        "animated.png": lambda: frames[0].save(p("animated.png"), save_all=True,
+                                              append_images=frames[1:], duration=90, loop=0),
+        "photo.webp": lambda: base.save(p("photo.webp"), quality=90),
+        "animated.webp": lambda: frames[0].save(p("animated.webp"), save_all=True,
+                                               append_images=frames[1:], duration=90, loop=0),
+        "vector.svg": lambda: _write_vector_svg(p("vector.svg")),
+        "photo.avif": lambda: ffmpeg("photo.avif", "-c:v", "libaom-av1", "-still-picture", "1",
+                                     "-crf", "30", "-pix_fmt", "yuv420p"),
+        "photo.jxl": lambda: ffmpeg("photo.jxl", "-c:v", "libjxl", "-distance", "1"),
+        "photo.psd": lambda: _write_psd(base, p("photo.psd")),
+        "artwork.ai": lambda: _write_cairo(base, p("artwork.ai"), "ai"),
+        "artwork.eps": lambda: _write_cairo(base, p("artwork.eps"), "eps"),
+        "document.pdf": lambda: _write_cairo(base, p("document.pdf"), "pdf"),
+        "camera.dng": lambda: _write_dng(base, p("camera.dng")),
+        "photo.tiff": lambda: base.save(p("photo.tiff"), compression="tiff_lzw"),
+        "photo.bmp": lambda: base.save(p("photo.bmp")),
+        "icon.ico": lambda: base.save(p("icon.ico"), sizes=[(256, 256), (48, 48)]),
+        "photo.tga": lambda: base.save(p("photo.tga")),
+        "photo.jp2": lambda: base.save(p("photo.jp2"), quality_mode="dB", quality_layers=[40]),
+        "photo.qoi": lambda: ffmpeg("photo.qoi"),
+        "texture.dds": lambda: base.convert("RGBA").resize((1024, 640)).save(p("texture.dds")),
+        # EXR holds linear light: undo the screen gamma first, as a real render would
+        "photo.exr": lambda: ffmpeg("photo.exr", "-vf",
+                                    "format=gbrpf32le,zscale=tin=iec61966-2-1:t=linear:npl=100",
+                                    "-pix_fmt", "gbrpf32le"),
+        "photo.hdr": lambda: ffmpeg("photo.hdr"),
+        "photo.pcx": lambda: base.save(p("photo.pcx")),
+        "photo.sgi": lambda: base.save(p("photo.sgi")),
+        "photo.ppm": lambda: base.save(p("photo.ppm")),
+        "mono.xbm": lambda: base.convert("L").resize((640, 400)).point(lambda v: 255 if v > 110 else 0).convert("1").save(p("mono.xbm")),
+    }
+    for name, desc, _anim in FORMAT_SAMPLES:
+        try:
+            writers[name]()
+            made.append(name)
+        except Exception as e:  # noqa: BLE001
+            if log:
+                say(f"couldn't make {name} ({desc}): {e}", False)
+    if log:
+        say(f"Made {len(made)} format samples in {out}", True)
+    return [p(n) for n in made]
+
+
+def cmd_formats(args):
+    src = None
+    if "--from" in args:
+        i = args.index("--from")
+        src = os.path.abspath(args[i + 1])
+        args = args[:i] + args[i + 2:]
+    out = os.path.abspath(args[0]) if args else os.path.join(ROOT, "test-formats")
+    make_format_samples(out, src)
+    return 0
+
+
 # --------------------------------------------------------------------- topbar
 
-def cmd_topbar(_args):
+def cmd_topbar(args):
     """Run a nested GNOME Shell in a window, with a throwaway home folder that
     has Dahlia and its extension installed, plus a few pinned / recent images.
-    Your real desktop, settings and extensions are not touched."""
+    Your real desktop, settings and extensions are not touched.
+
+    With --shot OUT.png it runs off-screen instead: it clicks the dahlia, saves
+    a picture of the open menu and checks the extension loaded without errors."""
+    shot = None
+    if "--shot" in args:
+        i = args.index("--shot")
+        shot = os.path.abspath(args[i + 1]) if i + 1 < len(args) else os.path.join(ROOT, "topbar.png")
     for tool in ("gnome-shell", "dbus-run-session"):
         if not shutil.which(tool):
             raise SystemExit(f"{tool} is required")
@@ -447,27 +704,79 @@ def cmd_topbar(_args):
             cmd_gallery([gallery])
         finally:
             sys.stdout = old
-    names = sorted(f for f in os.listdir(gallery) if f.endswith((".png", ".jpg")))
+    names = sorted(f for f in os.listdir(gallery)
+                   if f.endswith((".png", ".jpg")) and not f.startswith("."))
     state = os.path.join(home, ".local", "state", "dahlia")
     os.makedirs(state)
     now = time.time()
     with open(os.path.join(state, "pins.json"), "w") as fh:
         json.dump({"images": {os.path.join(gallery, n): {"pinned_at": now - i}
-                              for i, n in enumerate(names[:2])}}, fh)
+                              for i, n in enumerate(names[:8])}}, fh)
     with open(os.path.join(state, "recent.json"), "w") as fh:
-        json.dump({"images": {os.path.join(gallery, n): {"count": 9 - i, "last": now}
-                              for i, n in enumerate(names[2:6])}}, fh)
-    script = (f'cd "{ROOT}" && ./install.sh >/dev/null && '
-              'exec gnome-shell --nested --wayland --no-x11')
+        json.dump({"images": {os.path.join(gallery, n): {"count": 20 - i, "last": now}
+                              for i, n in enumerate(names[8:])}}, fh)
     env = {"PATH": os.environ.get("PATH", ""), "HOME": home, "XDG_RUNTIME_DIR": runtime,
            "DISPLAY": os.environ.get("DISPLAY", ":0"), "LANG": os.environ.get("LANG", "C.UTF-8")}
-    say("Starting a nested GNOME Shell: the dahlia is next to Activities. Close the window to stop.")
+    if shot is None:
+        script = (f'cd "{ROOT}" && ./install.sh >/dev/null && '
+                  'exec gnome-shell --nested --wayland --no-x11')
+        say("Starting a nested GNOME Shell: the dahlia is next to Activities. Close the window to stop.")
+        try:
+            subprocess.run(["dbus-run-session", "--", "bash", "-c", script], env=env)
+        finally:
+            shutil.rmtree(home, ignore_errors=True)
+            shutil.rmtree(runtime, ignore_errors=True)
+        return 0
+
+    # Off-screen: Xvfb, nested shell, click the dahlia, capture the screen.
+    display = f":{150 + os.getpid() % 50}"
+    xvfb = subprocess.Popen(["Xvfb", display, "-screen", "0", "1600x900x24", "-nolisten", "tcp"],
+                            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    time.sleep(1)
+    env["DISPLAY"] = display
+    xwd = os.path.join(home, "screen.xwd")
+    script = f"""
+cd "{ROOT}" && ./install.sh >/dev/null 2>&1
+gnome-shell --nested --wayland --no-x11 > "{home}/shell.log" 2>&1 &
+pid=$!
+for i in $(seq 1 60); do gdbus introspect --session --dest org.gnome.Shell \
+    --object-path /org/gnome/Shell >/dev/null 2>&1 && break; sleep 0.5; done
+sleep 4
+gnome-extensions info {read_const("EXTENSION_UUID")} > "{home}/info.txt" 2>&1
+w=$(xdotool search --onlyvisible --name gnome-shell | tail -1)
+xdotool windowfocus --sync "$w"
+# the nested window is drawn at 3/4 scale: shell (93, 16) is window (124, 21)
+xdotool mousemove --window "$w" 300 300; sleep 0.5
+xdotool mousemove --window "$w" 124 21; sleep 0.8
+xdotool click 1; sleep 1.5
+xwd -root -silent > "{xwd}"
+kill $pid
+"""
     try:
-        subprocess.run(["dbus-run-session", "--", "bash", "-c", script], env=env)
+        subprocess.run(["dbus-run-session", "--", "bash", "-c", script], env=env, timeout=120,
+                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        import struct
+        from PIL import Image
+        with open(xwd, "rb") as fh:
+            raw = fh.read()
+        hd = struct.unpack(">25I", raw[:100])
+        w, h, bpl, ncolors = hd[4], hd[5], hd[12], hd[19]
+        off = hd[0] + ncolors * 12
+        im = Image.frombuffer("RGBX", (w, h), raw[off:off + bpl * h], "raw", "BGRX", bpl, 1)
+        im.convert("RGB").crop((0, 0, 600, 600)).save(shot)
+        with open(os.path.join(home, "info.txt")) as fh:
+            state = next((ln.split(":", 1)[1].strip() for ln in fh if "State:" in ln), "unknown")
+        with open(os.path.join(home, "shell.log"), errors="replace") as fh:
+            errors = [ln.rstrip() for ln in fh if "JS ERROR" in ln or "dahlia" in ln.lower()]
+        say(f"extension state: {state}", state == "ACTIVE")
+        say("no JavaScript errors" if not errors else "\n   ".join(["errors:"] + errors[:10]),
+            not errors)
+        say(f"menu screenshot: {shot}", True)
+        return 0 if state == "ACTIVE" and not errors else 1
     finally:
+        xvfb.terminate()
         shutil.rmtree(home, ignore_errors=True)
         shutil.rmtree(runtime, ignore_errors=True)
-    return 0
 
 
 # -------------------------------------------------------------------- screens
@@ -476,27 +785,45 @@ def cmd_screens(args):
     """Screenshots for the README. The images are copied to a temporary folder
     as 1.jpg, 2.jpg … so no real folder or file name can appear in them."""
     from PIL import Image
+    start, all_controls = 1, False
+    if "--start" in args:
+        i = args.index("--start")
+        start = int(args[i + 1])
+        args = args[:i] + args[i + 2:]
+    if "--controls" in args:
+        i = args.index("--controls")
+        all_controls = args[i + 1] == "all"
+        args = args[:i] + args[i + 2:]
     images = [os.path.abspath(a) for a in args if not a.startswith("--")]
     if not images:
-        print("usage: devkit.py screens IMAGE [IMAGE …]   (writes screens/1.jpg, 2.jpg …)")
+        print("usage: devkit.py screens IMAGE [IMAGE …] [--start N] [--controls all]\n"
+              "       writes screens/N.jpg, N+1.jpg …; the first (or, with --controls all,\n"
+              "       every) screenshot shows the controls, so the title shows e.g. 12.psd")
         return 2
     out_dir = os.path.join(ROOT, "screens")
     os.makedirs(out_dir, exist_ok=True)
     work = tempfile.mkdtemp(prefix="dahlia-screens-")
-    for i, src in enumerate(images, 1):
+    for i, src in enumerate(images, start):
         ext = os.path.splitext(src)[1].lower() or ".jpg"
         shutil.copyfile(src, os.path.join(work, f"{i}{ext}"))
     names = sorted(os.listdir(work), key=lambda n: int(n.split(".")[0]))
-    settings = {"hide_after_seconds": 1, "remember_recent": False}
+    # controls in every shot: keep them up long enough for slow formats to render
+    settings = {"hide_after_seconds": 10 if all_controls else 1, "remember_recent": False}
     with Headless(os.path.join(work, names[0]), size=(1920, 1080), settings=settings) as h:
-        for i, name in enumerate(names, 1):
-            if i > 1:
+        for i, name in enumerate(names, start):
+            k = i - start                       # position in the folder
+            if k:
                 h.key("Right")
-                h.wait_for(lambda s: s["index"] == i - 1 and s["loaded"] == s["path"], 15)
-            if i == 1:   # the first one shows the controls
-                h.mouse("mousemove", "--window", h.window, "900", "520",
-                        "mousemove", "--window", h.window, "960", "560")
-                h.wait_for(lambda s: s["bar_visible"] and s["top_visible"], 3)
+                h.wait_for(lambda s, k=k: s["index"] == k and s["loaded"] == s["path"], 30)
+            if k == 0 or all_controls:          # show the controls (and so the file name)
+                for _ in range(10):
+                    h.mouse("mousemove", "--window", h.window, "900", "520",
+                            "mousemove", "--window", h.window, "960", "560")
+                    try:
+                        h.wait_for(lambda s: s["bar_visible"] and s["top_visible"], 1)
+                        break
+                    except TimeoutError:
+                        continue
                 time.sleep(0.5)
             else:
                 h.wait_for(lambda s: not s["bar_visible"], 5)
@@ -583,6 +910,33 @@ def cmd_test(_args):
         h.key("f")
         s = h.wait_for(lambda s: s["fit"], what="fit")
         check("'f' returns to best fit", True)
+
+        # Ctrl + wheel zooms in much smaller steps than the wheel alone.
+        fit = s["zoom"]
+        h.mouse("mousemove", "--window", h.window, "800", "450", "click", "4")
+        s = h.wait_for(lambda s: s["zoom"] > fit, what="wheel")
+        coarse = s["zoom"] / fit
+        h.key("f")
+        h.wait_for(lambda s: s["fit"], what="fit")
+        h.mouse("keydown", "ctrl", "click", "4", "keyup", "ctrl")
+        s = h.wait_for(lambda s: s["zoom"] > fit, what="ctrl+wheel")
+        fine = s["zoom"] / fit
+        check(f"Ctrl+wheel zooms finely (×{fine:.3f} a notch, the wheel alone ×{coarse:.2f})",
+              1 < fine < 1.06 and coarse > 1.12, f"{fine} {coarse}")
+        h.key("f")
+        h.wait_for(lambda s: s["fit"], what="fit")
+
+        # Moving to another image brings the controls up for the usual time,
+        # without showing the cursor.
+        h.wait_for(lambda s: not s["bar_visible"], 6, "bars to hide")
+        h.key("Right")
+        s = h.wait_for(lambda s: s["bar_visible"], 3, "bars on navigation")
+        check("→ shows the controls (cursor stays hidden)",
+              s["top_visible"] and s["cursor_hidden"], str(s))
+        s = h.wait_for(lambda s: not s["bar_visible"], 6, "bars to hide again")
+        check("…and they hide again after the usual time", True)
+        h.key("Left")
+        h.wait_for(lambda s: s["fit"] and s["loaded"] == s["path"], 5, "back")
 
         h.mouse("mousemove", "--window", h.window, "700", "400",
                 "mousemove", "--window", h.window, "760", "430")
@@ -677,16 +1031,38 @@ def cmd_test(_args):
         h.close_window("Settings")
         h.wait_for(lambda s: not s["settings_open"], 3, "Settings to close")
 
-        # Pin as Important: S (or the star) turns it gold; a badge stays while the bars hide.
+        # Pin as Important: S (or the star) turns it gold; it hides with the bars.
         h.key("s")
         s = h.wait_for(lambda s: s["pinned"], 3, "pin")
         check("S pins the image as Important", s["path"] in s["pins"], str(s))
-        s = h.wait_for(lambda s: not s["top_visible"] and s["badge_visible"], 6, "badge")
-        check("a gold star badge shows while the bars are hidden", True)
+        s = h.wait_for(lambda s: not s["top_visible"], 6, "bars to hide")
+        check("the star hides with the bars (nothing left over the image)",
+              s["pinned"] and not s["top_visible"], str(s))
         pinned_path = s["path"]
         h.key("s")
         s = h.wait_for(lambda s: not s["pinned"], 3, "unpin")
-        check("S again unpins it", pinned_path not in s["pins"] and not s["badge_visible"], str(s))
+        check("S again unpins it", pinned_path not in s["pins"], str(s))
+
+        # Folder grid: G opens it on the current image; → and Enter open the next one.
+        start_index = h.state()["index"]
+        h.key("g")
+        s = h.wait_for(lambda s: s["grid_visible"], 3, "grid")
+        check("G shows every image in the folder as a grid, on the current one",
+              s["grid_selected"] == start_index, str(s))
+        time.sleep(0.3)
+        h.key("Right")
+        h.wait_for(lambda s: s["grid_selected"] == start_index + 1, 3, "grid →")
+        h.key("Return")
+        s = h.wait_for(lambda s: not s["grid_visible"] and s["index"] == start_index + 1, 5,
+                       "grid Enter")
+        check("→ then Enter in the grid opens that image", True)
+        h.key("g")
+        h.wait_for(lambda s: s["grid_visible"], 3, "grid again")
+        h.key("Escape")
+        h.wait_for(lambda s: not s["grid_visible"], 3, "grid Esc")
+        check("Esc closes the grid", True)
+        h.key("Left")
+        h.wait_for(lambda s: s["index"] == start_index and s["loaded"] == s["path"], 5, "back")
 
         # Command line, talking to the running Dahlia.
         other = os.path.join(gallery, names[1])
@@ -709,6 +1085,21 @@ def cmd_test(_args):
         h.cli("--new-window", os.path.join(gallery, names[3]))
         s = h.wait_for(lambda s: s["windows"] == 2, 5, "--new-window")
         check("dahlia --new-window FILE opens a second window", True)
+        same = os.path.join(gallery, names[3])
+        h.cli(same)
+        h.cli("--new-window", same)
+        time.sleep(1.5)
+        s = h.state()
+        check("opening an image that's already open brings its window forward (no duplicate)",
+              s["windows"] == 2 and s["path"] == same, str(s))
+
+        # Starred images as one set, and as a slideshow.
+        h.cli("--pin", os.path.join(gallery, names[4]))
+        h.cli("--starred", "--slideshow")
+        s = h.wait_for(lambda s: s["collection"] == "Starred" and s["slideshow"], 5, "--starred")
+        check("dahlia --starred --slideshow plays every starred image",
+              s["count"] == 2 and set(s["pins"]) == {other, os.path.join(gallery, names[4])}
+              and s["slideshow"], str(s))
 
         out = os.path.join(ROOT, "test-screenshot.png")
         h.screenshot(out)
@@ -734,6 +1125,34 @@ def cmd_test(_args):
         s = h.wait_for(lambda s: s["windows"] == 2, 5, "second window")
         check("with 'Open each image in its own window' on, dahlia FILE opens a new window", True)
 
+    # Lossless JPEG rotation, and Undo for Move to Trash, in a folder of their own.
+    work = tempfile.mkdtemp(prefix="dahlia-edit-")
+    for n in ("02 portrait.jpg", "01 landscape.png", "03 tiny.png"):
+        shutil.copy(os.path.join(gallery, n), work)
+    jpg = os.path.join(work, "02 portrait.jpg")
+    from dahlia import jpegtools
+    before = jpegtools.image_data(jpg)
+    with Headless(jpg) as h:
+        s = h.wait_for(lambda s: s["loaded"] == jpg, 10, "jpeg")
+        w0, h0 = s["image_size"]
+        h.key("r")
+        h.wait_for(lambda s: s["edited"], 3, "rotate")
+        h.key("ctrl+s")
+        s = h.wait_for(lambda s: not s["edited"] and s["loaded"] == jpg
+                       and s["image_size"] == [h0, w0], 10, "save")
+        check("R then Ctrl+S saves a JPEG losslessly: the orientation tag changes, the photo "
+              "data is byte-for-byte the same",
+              jpegtools.read_orientation(jpg) == 6 and jpegtools.image_data(jpg) == before, str(s))
+        h.key("Delete")
+        s = h.wait_for(lambda s: s["path"] != jpg, 5, "trash")
+        check("Delete moves the image to the Trash", not os.path.exists(jpg)
+              and s["undo_available"], str(s))
+        h.key("ctrl+z")
+        s = h.wait_for(lambda s: s["path"] == jpg and s["loaded"] == jpg, 8, "undo")
+        check("Ctrl+Z puts it back where it was, and shows it",
+              os.path.exists(jpg) and jpegtools.image_data(jpg) == before, str(s))
+    shutil.rmtree(work, ignore_errors=True)
+
     # Sort order (no window needed): give three images distinct dates.
     for age, name in enumerate([names[2], names[0], names[1]]):
         t = time.time() - 1000 * (age + 1)
@@ -744,6 +1163,37 @@ def cmd_test(_args):
           newest.index(names[2]) < newest.index(names[0]) < newest.index(names[1])
           and oldest.index(names[1]) < oldest.index(names[0]) < oldest.index(names[2]),
           f"{newest}\n{oldest}")
+
+    # Every format: decoded by the loader, then shown in a window one after another.
+    fmt_dir = os.path.join(os.path.dirname(gallery), "formats")
+    samples = make_format_samples(fmt_dir, log=False)
+    check(f"made {len(samples)} sample files, one per format", len(samples) == len(FORMAT_SAMPLES),
+          str(len(samples)))
+    bad = []
+    for name, desc, animated in FORMAT_SAMPLES:
+        img = loader.load_image(os.path.join(fmt_dir, name))
+        if img.error or not img.width or (img.animation is not None) != animated:
+            bad.append(f"{name}: {img.error or 'animation missing or unexpected'}")
+    check(f"all {len(FORMAT_SAMPLES)} formats decode (GIF/APNG/WebP animated; PSD, AI, EPS, "
+          "DNG, JXL, AVIF, EXR, HDR, DDS, QOI, JPEG 2000…)", not bad, "\n".join(bad))
+    dng = loader.load_image(os.path.join(fmt_dir, "camera.dng"))
+    check("camera RAW shows the full-size preview, not the tiny thumbnail",
+          dng.width == 1600, f"{dng.width}x{dng.height}")
+    in_folder = loader.list_images(fmt_dir)
+    check("← → step through every image format (PDFs are left out of folder view)",
+          len(in_folder) == len(samples) - 1, str(len(in_folder)))
+    with Headless(in_folder[0]) as h:
+        seen, errors = set(), []
+        for i in range(len(in_folder)):
+            if i:
+                h.key("Right")
+            s = h.wait_for(lambda s, i=i: s["index"] == i and s["loaded"] == s["path"], 20,
+                           f"format {i}")
+            seen.add(s["path"])
+            if s["error"]:
+                errors.append(f"{os.path.basename(s['path'])}: {s['error']}")
+        check(f"a window shows all {len(in_folder)} of them, one after another",
+              len(seen) == len(in_folder) and not errors, "\n".join(errors))
 
     shutil.rmtree(os.path.dirname(gallery), ignore_errors=True)
     print()
@@ -987,7 +1437,7 @@ def cmd_rebrand(args):
 COMMANDS = {"doctor": cmd_doctor, "icons": cmd_icons, "gallery": cmd_gallery,
             "rebrand": cmd_rebrand,
             "run": cmd_run, "shot": cmd_shot, "test": cmd_test, "screens": cmd_screens,
-            "topbar": cmd_topbar}
+            "topbar": cmd_topbar, "formats": cmd_formats}
 
 if __name__ == "__main__":
     if len(sys.argv) < 2 or sys.argv[1] not in COMMANDS:

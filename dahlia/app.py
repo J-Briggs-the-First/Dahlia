@@ -30,13 +30,16 @@ MENU = [
         [("_Close Window", "win.close", None), ("_Quit", "app.quit", None)],
     ]),
     ("_Edit", [
+        [("_Undo Move to Trash", "win.undo", None)],
         [("_Copy Image", "win.copy", None), ("Copy _Path", "win.copy-path", None)],
         [("_Settings", "app.settings", None)],
     ]),
     ("_View", [
         [("Zoom _In", "win.zoom-in", "plus"), ("Zoom _Out", "win.zoom-out", "minus"),
          ("Best _Fit", "win.zoom-fit", "f"), ("_Actual Size", "win.zoom-100", "1")],
-        [("_Slideshow", "win.slideshow", "F5"), ("F_ullscreen", "win.fullscreen", "F11")],
+        [("All _Images in Folder", "win.grid", "g")],
+        [("_Slideshow", "win.slideshow", "F5"), ("Slideshow of _Starred", "app.starred-slideshow", None),
+         ("F_ullscreen", "win.fullscreen", "F11")],
     ]),
     ("_Go", [
         [("_Previous Image", "win.prev", "Left"), ("_Next Image", "win.next", "Right")],
@@ -64,6 +67,7 @@ ACCELS = {
     "win.file-properties": ["<Alt>Return"],
     "win.image-properties": ["<Ctrl>i"],
     "win.close": ["<Ctrl>w"],
+    "win.undo": ["<Ctrl>z"],
     "win.copy": ["<Ctrl>c"],
     "win.copy-path": ["<Ctrl><Shift>c"],
     "win.zoom-in": ["<Ctrl>plus", "<Ctrl>equal"],
@@ -80,6 +84,7 @@ OPTIONS = [
     ("slideshow", "s", "Start a slideshow of the folder"),
     ("open-dialog", "o", "Show the Open dialog"),
     ("settings", "", "Show Settings"),
+    ("starred", "", "Open your starred images (add -s -f for a fullscreen slideshow)"),
     ("pin", "p", "Pin FILEs as Important (doesn't open them)"),
     ("unpin", "u", "Unpin FILEs"),
     ("list-pinned", "", "Print the pinned images, newest first"),
@@ -158,7 +163,8 @@ class DahliaApp(Gtk.Application):
 
         for name, fn in (("about", self._about), ("shortcuts", self._shortcuts),
                          ("settings", self._settings), ("quit", self._quit),
-                         ("new-window", self._new_window_from_active)):
+                         ("new-window", self._new_window_from_active),
+                         ("starred-slideshow", self._starred_slideshow)):
             action = Gio.SimpleAction.new(name, None)
             action.connect("activate", lambda *_a, fn=fn: fn())
             self.add_action(action)
@@ -185,6 +191,17 @@ class DahliaApp(Gtk.Application):
         self.windows.append(win)
         return win
 
+    def window_showing(self, path):
+        """The window that already shows PATH, if any (the active one first)."""
+        path = os.path.realpath(path)
+        ordered = ([self.window] if self.window else []) + [w for w in reversed(self.windows)
+                                                            if w is not self.window]
+        for win in ordered:
+            current = win.current_path
+            if current and os.path.realpath(current) == path:
+                return win
+        return None
+
     def _target_window(self, new=False, opening=False):
         """Reuse the current window, unless a new one was asked for, or
         'Open each image in its own window' is on and this one is in use."""
@@ -204,6 +221,14 @@ class DahliaApp(Gtk.Application):
             win.open_path(path)
         else:
             win.canvas.show_message("Open an image with Ctrl+O, or drop one here")
+
+    def _starred_slideshow(self, win=None):
+        """Every starred image, fullscreen, one after another."""
+        win = win or self.window or self.new_window()
+        win.present()
+        if win.open_collection(self.pins.list(), "Starred"):
+            win.fullscreen()
+            GLib.idle_add(lambda: win.start_slideshow() and False)
 
     def _on_close(self, win):
         if win in self.windows:
@@ -252,6 +277,19 @@ class DahliaApp(Gtk.Application):
                 cmdline.print_literal(f"{'Pinned' if pinned else 'Unpinned'}: {path}\n")
             return 0 if paths else 1
 
+        if opts.contains("starred"):
+            win = self._target_window(new=opts.contains("new-window"))
+            win.present()
+            if not win.open_collection(self.pins.list(), "Starred"):
+                if not win.files:
+                    win.canvas.show_message("Nothing starred yet: press S on an image to star it")
+                return 0
+            if opts.contains("fullscreen"):
+                win.fullscreen()
+            if opts.contains("slideshow"):
+                GLib.idle_add(lambda: win.start_slideshow() and False)
+            return 0
+
         if opts.contains("settings"):
             win = self.window or self.new_window()
             win.present()
@@ -265,8 +303,13 @@ class DahliaApp(Gtk.Application):
         if paths:
             # several files: each gets its own window when multiple windows are allowed
             spread = new or self.settings["multiple_windows"]
-            for i, path in enumerate(paths if spread else paths[:1]):
-                win = self._target_window(new=new or i > 0, opening=True)
+            for path in (paths if spread else paths[:1]):
+                win = self.window_showing(path)
+                if win is not None:           # already open: just bring it forward
+                    win.present()
+                    targets.append(win)
+                    continue
+                win = self._target_window(new=new or bool(targets), opening=True)
                 win.present()
                 win.open_path(path)
                 targets.append(win)
@@ -327,19 +370,36 @@ class DahliaApp(Gtk.Application):
         if not shot:
             return
 
-        def on_signal():
-            win = self.window
-            if win is None:
-                return True
+        def capture(win):
             # extras first: the main window's file appearing means "all done"
             stem = shot[:-4]
             if self.settings_window is not None:
                 save_widget_png(self.settings_window, f"{stem}-settings.png")
             for i, pop in enumerate(win.open_popovers()):
                 save_widget_png(pop, f"{stem}-menu{i}.png")
-            ok = win.save_screenshot(shot)
-            print(f"dahlia: screenshot {'saved' if ok else 'FAILED'}: {shot}",
-                  file=sys.stderr, flush=True)
+            return win.save_screenshot(shot)
+
+        def on_signal():
+            win = self.window
+            if win is None:
+                return True
+            # Snapshot straight after GTK paints a frame: before that a window
+            # that is about to redraw (an animation, say) has nothing to give.
+            clock = win.get_frame_clock()
+            tries = {"left": 30}
+
+            def after_paint(_clock):
+                ok = capture(win)
+                tries["left"] -= 1
+                if ok or tries["left"] <= 0:
+                    clock.disconnect(handler)
+                    print(f"dahlia: screenshot {'saved' if ok else 'FAILED'}: {shot}",
+                          file=sys.stderr, flush=True)
+                else:
+                    win.queue_draw()
+
+            handler = clock.connect("after-paint", after_paint)
+            win.queue_draw()
             return True
 
         GLib.unix_signal_add(GLib.PRIORITY_DEFAULT, signal.SIGUSR1, on_signal)

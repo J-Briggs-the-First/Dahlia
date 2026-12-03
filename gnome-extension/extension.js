@@ -1,8 +1,8 @@
 // @APP_NAME@ in the GNOME top bar.
 //
 // A monochrome dahlia second from the left (straight after Activities). Its
-// menu lists the images you pinned as Important, then your most-viewed ones,
-// then Open Image…, New Window and Settings. It reads the same small JSON
+// menu has Open Image…, New Window and @APP_NAME@ Settings, then your starred
+// and most-viewed images. It reads the same small JSON
 // files the viewer keeps in ~/.local/state/dahlia, fresh each time it opens.
 
 import GLib from 'gi://GLib';
@@ -18,8 +18,12 @@ import {Extension} from 'resource:///org/gnome/shell/extensions/extension.js';
 const APP_ID = '@APP_ID@';
 const APP_NAME = '@APP_NAME@';
 const STATE_DIR = GLib.build_filenamev([GLib.get_user_state_dir(), 'dahlia']);
-const MAX_PINNED = 10;
-const MAX_RECENT = 5;
+// A few of each sit right in the menu; the rest go into a submenu that
+// expands in place (and scrolls when it is long), so the menu never grows
+// past the screen however many images are starred or viewed.
+const INLINE = 3;
+const MAX_STARRED = 100;
+const MAX_RECENT = 25;
 
 function readJson(name) {
     try {
@@ -57,7 +61,8 @@ function shortName(path) {
 const DahliaIndicator = GObject.registerClass(
 class DahliaIndicator extends PanelMenu.Button {
     _init(extension) {
-        super._init(0.0, APP_NAME, false);
+        // 0.5: the menu opens centred under the icon, like GNOME's own top-bar menus
+        super._init(0.5, APP_NAME, false);
         this.add_child(new St.Icon({
             gicon: Gio.icon_new_for_string(`${extension.path}/icons/dahlia-symbolic.svg`),
             style_class: 'system-status-icon',
@@ -90,24 +95,38 @@ class DahliaIndicator extends PanelMenu.Button {
         }
     }
 
-    _runAction(action, flag) {
+    _runAction(action, flags) {
         const app = this._appInfo();
         try {
             if (app && app.list_actions().includes(action))
                 app.launch_action(action, global.create_app_launch_context(0, -1));
             else
-                Gio.Subprocess.new(['dahlia', flag], Gio.SubprocessFlags.NONE);
+                Gio.Subprocess.new(['dahlia', ...[].concat(flags)], Gio.SubprocessFlags.NONE);
         } catch (e) {
             Main.notifyError(APP_NAME, e.message);
         }
     }
 
-    _addImage(path, icon, styleClass) {
+    _imageItem(path, icon, styleClass) {
         const item = new PopupMenu.PopupImageMenuItem(shortName(path), icon);
         if (styleClass)
             item.add_style_class_name(styleClass);
         item.connect('activate', () => this._openImages([path]));
-        this.menu.addMenuItem(item);
+        return item;
+    }
+
+    // Title, the first INLINE images, then "<more> (n)" holding the rest.
+    _addImageSection(title, paths, icon, styleClass, moreLabel) {
+        this.menu.addMenuItem(new PopupMenu.PopupSeparatorMenuItem(title));
+        for (const path of paths.slice(0, INLINE))
+            this.menu.addMenuItem(this._imageItem(path, icon, styleClass));
+        const rest = paths.slice(INLINE);
+        if (rest.length === 0)
+            return;
+        const more = new PopupMenu.PopupSubMenuMenuItem(`${moreLabel} (${rest.length})`);
+        for (const path of rest)
+            more.menu.addMenuItem(this._imageItem(path, icon, styleClass));
+        this.menu.addMenuItem(more);
     }
 
     _addHint(text) {
@@ -119,30 +138,35 @@ class DahliaIndicator extends PanelMenu.Button {
     _rebuild() {
         this.menu.removeAll();
 
-        const pinned = pinnedImages();
-        this.menu.addMenuItem(new PopupMenu.PopupSeparatorMenuItem('Important'));
-        if (pinned.length === 0)
-            this._addHint(`Press S in ${APP_NAME} to pin an image here`);
-        for (const path of pinned.slice(0, MAX_PINNED))
-            this._addImage(path, 'starred-symbolic', 'dahlia-pinned');
-
-        const recent = mostViewed(new Set(pinned)).slice(0, MAX_RECENT);
-        if (recent.length > 0) {
-            this.menu.addMenuItem(new PopupMenu.PopupSeparatorMenuItem('Most viewed'));
-            for (const path of recent)
-                this._addImage(path, 'image-x-generic-symbolic');
-        }
-
-        this.menu.addMenuItem(new PopupMenu.PopupSeparatorMenuItem());
         const actions = [
             ['Open Image…', 'document-open-symbolic', 'open', '--open-dialog'],
             ['New Window', 'window-new-symbolic', 'new-window', '--new-window'],
-            ['Settings', 'emblem-system-symbolic', 'settings', '--settings'],
+            [`${APP_NAME} Settings`, 'emblem-system-symbolic', 'settings', '--settings'],
         ];
         for (const [text, icon, action, flag] of actions) {
             const item = new PopupMenu.PopupImageMenuItem(text, icon);
             item.connect('activate', () => this._runAction(action, flag));
             this.menu.addMenuItem(item);
+        }
+
+        const pinned = pinnedImages();
+        if (pinned.length === 0) {
+            this.menu.addMenuItem(new PopupMenu.PopupSeparatorMenuItem('Starred'));
+            this._addHint(`Press S in ${APP_NAME} to star an image`);
+        } else {
+            this._addImageSection('Starred', pinned.slice(0, MAX_STARRED),
+                'starred-symbolic', 'dahlia-pinned', 'More starred');
+            const play = new PopupMenu.PopupImageMenuItem('Slideshow of starred',
+                'media-playback-start-symbolic');
+            play.connect('activate', () => this._runAction('starred-slideshow',
+                ['--starred', '--slideshow', '--fullscreen']));
+            this.menu.addMenuItem(play);
+        }
+
+        const recent = mostViewed(new Set(pinned)).slice(0, MAX_RECENT);
+        if (recent.length > 0) {
+            this._addImageSection('Most viewed', recent, 'image-x-generic-symbolic', null,
+                'More');
         }
     }
 });

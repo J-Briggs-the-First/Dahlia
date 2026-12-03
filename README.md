@@ -1,154 +1,233 @@
 <p align="center">
-  <img src="data/icons/hicolor/128x128/apps/io.github.J_Briggs_the_First.Dahlia.png" width="96" height="96" alt="Dahlia icon">
+  <img src="data/icons/hicolor/256x256/apps/io.github.J_Briggs_the_First.Dahlia.png" width="200" height="200" alt="Dahlia">
 </p>
 
 <h1 align="center">Dahlia</h1>
 
-A minimalist image viewer for Ubuntu. The picture comes first: a black screen, the image edge to
-edge, and the window maximised when it opens (the maximise / restore button works as usual).
-The menu strip at the top and the control bar at the bottom appear only when you move the mouse,
-and fade away with the cursor when you stop.
+<p align="center">
+  <b>A minimalist image viewer for Ubuntu.</b><br>
+  A black screen, the picture edge to edge, and controls only when you move the mouse.
+</p>
 
-Built with **Python 3 + GTK 4** (PyGObject). Ubuntu 24.04 ships with everything it needs, so
-there is nothing to compile and nothing to download. Images are drawn on the GPU and decoded on
-background threads, and the images on either side of the current one are loaded in advance,
-so Left / Right is instant.
+![Dahlia showing a photo, with its menus and controls visible](screens/1.jpg)
 
-**What's in it:** a black, edge-to-edge viewer · ← → through the folder · wheel zoom ·
-double-click for fullscreen · ☆ **Pin as Important** · **Open Pinned** and **Open Recent**
-(most viewed) · a **top-bar dahlia** with your pinned images · **one window or many** ·
-a **command line** · print, wallpaper, export, properties with camera details.
-
-![Dahlia with its menu strip and controls showing](screens/1.jpg)
-
-<p align="center"><sub>Move the mouse and the menus and controls fade in. Stop, and they fade out with the cursor.</sub></p>
+---
 
 ## Install
 
 ```bash
-./install.sh               # installs for your user only (~/.local), no sudo, with the top-bar dahlia
-./install.sh --default     # …and makes Dahlia the default for image files
-./install.sh --no-topbar   # …without the top-bar dahlia
-./install.sh --uninstall   # removes it (your settings, pins and recent list are kept)
+git clone https://github.com/J-Briggs-the-First/Dahlia.git
+cd Dahlia
+./install.sh
 ```
 
-Or run it straight from this folder: `bin/dahlia path/to/image.jpg`
+That's it: Dahlia is in Activities, and `dahlia` works in a terminal. Nothing is installed
+system-wide and you don't need `sudo`.
 
-The top-bar dahlia appears the next time GNOME Shell starts: log out and back in once
-(on X11 you can also press **Alt+F2**, type **r** and press **Enter**).
+To see the **top-bar icon**, restart GNOME once (see [Restart GNOME](#restart-gnome)).
 
-## Using it
-
-| Do this | To |
+| Command | What it does |
 |---|---|
-| **← / →** (also Page Up/Down, Space, Backspace, mouse back/forward buttons, touch swipe) | previous / next image in the folder |
-| **Mouse wheel** / touchpad pinch | zoom at the pointer |
-| Drag | pan when zoomed in |
-| **Double-click** the picture | fullscreen on / off |
-| **S**, or click the ☆ next to the file name | pin the image as **Important** (the star turns gold) |
-| **1** / **F** (or click the zoom %) | actual size / best fit |
-| **+ / −** | zoom in / out |
-| **R**, **Shift+R**, **H**, **V** | rotate right / left, flip horizontally / vertically |
-| **F11**, **F5**, **Esc** | fullscreen, slideshow, leave either |
-| **Delete** | move to Trash |
-| **Ctrl+S**, **Ctrl+Shift+S**, **Ctrl+P**, **Ctrl+F8** | save, export as, print, set as wallpaper |
-| **Ctrl+I**, **Alt+Enter** | image properties (incl. camera EXIF), file properties |
-| **Ctrl+N**, **Ctrl+W** | new window, close window |
-| **Ctrl+,** | Settings |
-| **F1** | all keyboard shortcuts (in Settings) |
+| `./install.sh` | Install, or update after you change or pull the code |
+| `./install.sh --default` | Also make Dahlia the default viewer for everyday image files |
+| `./install.sh --no-topbar` | Install without the top-bar icon |
+| `./install.sh --uninstall` | Remove Dahlia (your stars, recent list and settings are kept) |
 
-Menus: **File** (New Window, Open, **Open Pinned**, **Open Recent**, Save, Export As, Print,
-Set as Wallpaper, Open With, Show in Folder, Properties, Move to Trash, Close Window, Quit),
-**Edit** (Copy Image, Copy Path, **Settings**), **View** (zoom, Slideshow, Fullscreen), **Go**,
-**Image** (**Pin as Important**, rotate, flip, Image Properties), **Help** (Keyboard Shortcuts, About).
+**Needs:** Ubuntu 24.04 or another GNOME 45–48 desktop with GTK 4 (Ubuntu has it). The extra
+formats use tools Ubuntu usually has already; to make sure you have them all:
 
-### Pin as Important
+```bash
+sudo apt install ffmpeg python3-pil ghostscript poppler-utils
+```
 
-Next to the file name in the menu strip is a quiet outline star. Click it, or press **S**, and it
-turns gold: the image is pinned as Important. While the controls are hidden, a small gold star
-stays in the corner so you can still tell. Pinned images are listed under **File ▸ Open Pinned**,
-at the top of the top-bar menu, and in Settings, where each can be unpinned.
+---
 
-**Open Recent** lists the images you look at most, most viewed first (slideshows don't count).
-Pins and the recent list are kept only on this computer, in `~/.local/state/dahlia/`.
+## Using Dahlia
+
+Open an image by double-clicking it in Files (once Dahlia is the default), with **Ctrl+O**, by
+dragging it onto the window, or with `dahlia photo.jpg`. Dahlia shows that image and lets you
+step through the rest of its folder.
+
+**The controls stay out of the way.** Move the mouse and the menu bar and control bar fade in;
+stop, and they fade out with the cursor. They also come up briefly when you change image.
+
+| To | Do this |
+|---|---|
+| Next / previous image | **→ / ←** (or Space / Backspace, or the mouse's side buttons) |
+| Zoom | **Mouse wheel**. Hold **Ctrl** for small steps. Drag to move around. |
+| Fit to screen / actual size | **F** / **1**, or click the zoom percentage |
+| Fullscreen | **Double-click** the picture, or **F11**. **Esc** leaves. |
+| See the whole folder | **G** |
+| Star an image | **S**, or click the ☆ next to the file name |
+| Slideshow | **F5** (**Esc** stops) |
+| Rotate / flip | **R** and **Shift+R** / **H** and **V**, then **Ctrl+S** to save |
+| Move to Trash, and undo | **Delete**, then **Ctrl+Z** |
+| Settings | **Ctrl+,** |
+| Every shortcut | **F1** |
+
+### Star your favourites
+
+Press **S** (or click the ☆ beside the file name) and the star turns gold. Starred images are
+under **File ▸ Open Pinned**, at the top of the [top-bar menu](#the-top-bar), and in
+**Settings ▸ Pinned & Recent**, where you can unstar them.
+
+### See the whole folder
+
+Press **G** for a grid of every image in the folder, with the current one highlighted. Use the
+arrow keys and **Enter**, or click a thumbnail, to open one. **G** or **Esc** goes back.
+
+### Slideshows
+
+**F5** plays the folder. **View ▸ Slideshow of Starred** plays every starred image, wherever it
+is, fullscreen. You can also start it from the top-bar menu or the dock icon's right-click menu.
+Set the speed in Settings.
+
+### Rotating and saving
+
+Rotate or flip with **R**, **Shift+R**, **H** and **V**, then save with **Ctrl+S**. JPEG photos
+are saved **losslessly**: only the orientation tag changes, so the photo keeps its full quality
+and camera details. Other formats are re-encoded; use **File ▸ Export As** to keep the original.
+
+### Undo Move to Trash
+
+**Delete** moves the image to the Trash. Click **Undo** in the message that appears, or press
+**Ctrl+Z**, to put it back.
 
 ### One window or many
 
-By default Dahlia reuses one window: opening another image from Files or the terminal shows it
-there. Turn on **Settings ▸ Windows & Files ▸ Open each image in its own window** and every image
-you open gets its own window, so several can be open at once. **File ▸ New Window** (Ctrl+N)
-always opens a second window on the current image, which is handy for comparing. All windows are
-one running Dahlia, so pins, recent images and settings stay in step between them.
+Dahlia normally uses one window. To give every image you open its own window, turn on
+**Settings ▸ Windows & Files ▸ Open each image in its own window**. **Ctrl+N** always opens a
+second window on the current image, which is handy for comparing. If an image is already open
+in a window, opening it again brings that window to the front.
 
-### Settings
+### Everything else
 
-**Edit ▸ Settings** (Ctrl+,) has only what's worth changing, on five short pages:
+- **File ▸ Open Recent** lists the images you look at most.
+- **Print**, **Set as Wallpaper**, **Export As** (PNG, JPEG, WebP, TIFF, BMP, ICO), **Copy Image**
+  and **Show in Folder** are in the File and Edit menus.
+- **Image ▸ Image Properties** (**Ctrl+I**) shows size, format and camera details.
+- New or deleted files in the folder show up straight away.
 
-- **Viewing** — how quickly the controls hide, the order ← → go in (name, newest or oldest
-  first), loop around at the end of a folder, slideshow speed.
-- **Windows & Files** — one window or many; ask before moving to the Trash.
-- **Pinned & Recent** — your pinned images (unpin any of them), remember recent images, clear them.
-- **Desktop** — show Dahlia in the top bar; make Dahlia your default image viewer.
-- **Keyboard Shortcuts** — every key and mouse action (also **F1**).
+---
 
-Settings are saved straight away in `~/.config/dahlia/settings.json`.
+## Settings
 
-Reads PNG, JPEG, GIF (animated too), WebP, SVG, TIFF, BMP, HEIC/AVIF, ICO, TGA, PNM, XPM and others
-your system has loaders for. It writes PNG, JPEG, WebP, TIFF, BMP and ICO. Photos are turned
-upright using their EXIF orientation. The folder is watched, so files added or removed while
-you're viewing show up straight away.
+**Edit ▸ Settings** (**Ctrl+,**). Changes are saved immediately.
 
-Note: rotating and then saving re-encodes the file and does not keep its EXIF metadata. Use
-Export As if you want to keep the original.
+| Page | What you can change |
+|---|---|
+| Viewing | How quickly the controls hide · the order ← → go in (name, newest, oldest) · loop back to the first image · slideshow speed |
+| Windows & Files | One window or many · ask before moving to the Trash |
+| Pinned & Recent | Your starred images · remember recently viewed images, or clear them |
+| Desktop | Show the top-bar icon · make Dahlia your default image viewer |
+| Keyboard Shortcuts | Every key and mouse action |
+
+---
 
 ## The top bar
 
-<img align="right" src="data/icons/hicolor/symbolic/apps/io.github.J_Briggs_the_First.Dahlia-symbolic.svg" width="32" alt="">
+`install.sh` adds a small dahlia to the top bar, just after Activities. Click it for:
 
-`install.sh` adds a small GNOME Shell extension that puts a monochrome dahlia in the top bar,
-**second from the left**, straight after Activities. Click it for:
+- **Open Image…**, **New Window** and **Dahlia Settings**
+- **Starred**: your starred images, and **Slideshow of starred**
+- **Most viewed**: the images you look at most
 
-- **Important** — your pinned images (gold stars), newest first
-- **Most viewed** — your five most-viewed images
-- **Open Image…**, **New Window** and **Settings**
+The first three of each list are shown; the rest are under **More**.
 
-The menu reads the same files as the viewer, fresh each time it opens. It can be switched off in
-**Settings ▸ Desktop**, or left out with `./install.sh --no-topbar`. Dahlia's dock icon has
-the same New Window, Open Image… and Settings items when you right-click it. If you also keep
-another extension in the left of the top bar (such as Empress), whichever starts last takes
-the second place.
+### Restart GNOME
+
+GNOME only loads extensions when it starts. **After installing, and after each update**, restart
+GNOME so the top bar picks up the new version.
+
+First check which kind of session you're in:
+
+```bash
+echo $XDG_SESSION_TYPE
+```
+
+- **x11**: press **Alt+F2**, type **r**, press **Enter**. GNOME restarts in a second and your
+  windows stay open.
+- **wayland**: log out and log back in. (Wayland can't restart GNOME in place.)
+
+### Turn the top-bar icon on or off
+
+Use **Settings ▸ Desktop** in Dahlia, the **Extensions** app, or:
+
+```bash
+gnome-extensions disable dahlia@j-briggs-the-first.github.io
+gnome-extensions enable dahlia@j-briggs-the-first.github.io
+```
+
+### If the icon doesn't appear
+
+1. Check that GNOME has loaded it. It should say `State: ACTIVE`:
+   ```bash
+   gnome-extensions info dahlia@j-briggs-the-first.github.io
+   ```
+2. If it says the extension doesn't exist, or shows the wrong version, [restart GNOME](#restart-gnome).
+3. If it says `ERROR`, see what went wrong:
+   ```bash
+   journalctl -b -o cat /usr/bin/gnome-shell | grep -i dahlia
+   ```
+4. If you use another extension that also sits on the left of the top bar, the one that loads
+   last takes second place.
+
+---
+
+## Image formats
+
+Dahlia opens over 100 formats. **Image ▸ Image Properties** shows what read each file.
+
+| Formats | Notes |
+|---|---|
+| JPEG, PNG, GIF, WebP, SVG, TIFF, BMP, ICO, TGA, HEIC, AVIF, and more | Animated GIF, WebP and PNG play |
+| **Photoshop** (`.psd`) | Shows the flattened image |
+| **Illustrator** (`.ai`), PDF, EPS | First page, sharp at any zoom |
+| **Camera RAW**: DNG, CR2, CR3, NEF, ARW, ORF, RW2, RAF, PEF and more | Shows the full-size preview the camera saved in the file |
+| JPEG XL, OpenEXR, HDR | Need ffmpeg (see [Install](#install)) |
+| JPEG 2000, QOI, DDS, PCX, SGI, and others | |
+
+← → skip PDFs in a folder, since they're usually documents; open them directly if you want to
+see one. **Make Dahlia the default** covers everyday photo and web formats only, so Photoshop,
+Illustrator and RAW files keep opening in your usual apps. Dahlia is listed under
+**Open With** for them.
+
+<p>
+  <img src="screens/7.jpg" width="24%" alt="An animated GIF">
+  <img src="screens/8.jpg" width="24%" alt="An SVG">
+  <img src="screens/9.jpg" width="24%" alt="A WebP image">
+  <img src="screens/10.jpg" width="24%" alt="An AVIF image">
+</p>
+<p>
+  <img src="screens/11.jpg" width="24%" alt="A JPEG XL image">
+  <img src="screens/12.jpg" width="24%" alt="A Photoshop file">
+  <img src="screens/13.jpg" width="24%" alt="An Illustrator file">
+  <img src="screens/14.jpg" width="24%" alt="A camera RAW file">
+</p>
+<p align="center"><sub>GIF · SVG · WebP · AVIF · JPEG XL · Photoshop · Illustrator · camera RAW (DNG)</sub></p>
+
+---
 
 ## Command line
 
 ```
-dahlia [OPTION…] [FILE or FOLDER…]
-
-  dahlia photo.jpg               open an image, with the rest of its folder
-  dahlia ~/Pictures/Holiday      open the first image in a folder
-  dahlia -n a.jpg b.jpg          open each in a new window
-  dahlia -f -s ~/Pictures        fullscreen slideshow of a folder
-  dahlia --pin a.jpg b.jpg       pin as Important without opening them
-  dahlia --list-pinned           print the pinned images, newest first
-
-  -n, --new-window     Open in a new window
-  -f, --fullscreen     Start in fullscreen
-  -s, --slideshow      Start a slideshow of the folder
-  -o, --open-dialog    Show the Open dialog
-      --settings       Show Settings
-  -p, --pin            Pin FILEs as Important (doesn't open them)
-  -u, --unpin          Unpin FILEs
-      --list-pinned    Print the pinned images, newest first
-      --list-recent    Print the most-viewed images, with view counts
-  -v, --version        Print the version
-  -h, --help           Show all of this
+dahlia photo.jpg              open an image, with the rest of its folder
+dahlia ~/Pictures/Holiday     open the first image in a folder
+dahlia -n a.jpg b.jpg         open each in a new window
+dahlia -f -s ~/Pictures       fullscreen slideshow of a folder
+dahlia --starred -s -f        fullscreen slideshow of your starred images
+dahlia --pin a.jpg            star an image without opening it  (--unpin to unstar)
+dahlia --list-pinned          print your starred images
+dahlia --list-recent          print your most-viewed images
+dahlia --settings             open Settings
+dahlia --help                 all options
 ```
 
-If Dahlia is already running, the command is passed to it (so `dahlia --pin` updates the open
-window's star straight away); otherwise it starts.
+If Dahlia is already running, the command goes to it.
+
+---
 
 ## Screenshots
-
-Nothing but the picture until you move the mouse:
 
 <p>
   <img src="screens/2.jpg" width="32%" alt="Screenshot 2">
@@ -160,61 +239,74 @@ Nothing but the picture until you move the mouse:
   <img src="screens/6.jpg" width="32%" alt="Screenshot 6">
 </p>
 
-## DevKit: tools for working on Dahlia
+---
 
-`tools/devkit.py` is a set of helpers for developing Dahlia:
+## Where Dahlia keeps things
 
-```bash
-tools/devkit.py doctor          # check this machine has everything needed
-tools/devkit.py gallery         # make test-gallery/: every format, huge and tiny images, EXIF, animated GIF, broken file…
-tools/devkit.py run IMAGE       # run Dahlia and restart it every time you save a source file
-tools/devkit.py test            # 49 automated checks with real key presses and mouse wheel, in an off-screen display
-tools/devkit.py shot IMAGE      # screenshot of the app showing IMAGE (add --bar to show the bottom bar;
-                                # open dialogs and menus are saved next to it)
-tools/devkit.py icons           # re-render data/icons from the SVG icon
-tools/devkit.py rebrand …       # new name, app ID, icon or icon colour in one step (below)
-tools/devkit.py screens IMG…    # regenerate screens/1.jpg, 2.jpg … for this README
-tools/devkit.py topbar          # try the top-bar extension in a GNOME Shell window, without logging out
-python3 tools/make_symbolic_icon.py data/io.github.J_Briggs_the_First.Dahlia-symbolic.svg
-                                # redraw the monochrome dahlia, then run `devkit.py icons`
-```
+| What | Where |
+|---|---|
+| Settings | `~/.config/dahlia/settings.json` |
+| Starred and recent images | `~/.local/state/dahlia/` |
+| The installed app | `~/.local/share/dahlia/` and `~/.local/bin/dahlia` |
+| The top-bar extension | `~/.local/share/gnome-shell/extensions/dahlia@j-briggs-the-first.github.io/` |
 
-`test` and `shot` run inside a private off-screen X display (Xvfb) as their own Dahlia instance
-with their own settings, pins and recent list, so they never touch your desktop, a Dahlia you have
-open, or your real settings. `topbar` does the same for GNOME Shell: a throwaway home folder in a
-window of its own.
+---
 
-## Rebranding (new name, icon or colour)
+## For developers
+
+Dahlia is Python 3 and GTK 4 (PyGObject), with nothing to build. Run it straight from the
+source folder:
 
 ```bash
-tools/devkit.py rebrand --color pink --preview          # look first: writes icon-preview.png, changes nothing
-tools/devkit.py rebrand --name "New Name" --color pink
-tools/devkit.py rebrand --icon client-logo.svg --name "New Name" --id io.github.example.NewName
-./install.sh                                            # updates the installed app
+bin/dahlia path/to/image.jpg
 ```
 
-- `--color` takes a name (pink, rose, magenta, purple, blue, teal, green, gold, …) or an exact hex
-  such as `"#ff8fc8"`. It recolours the coloured parts of the icon (greys and blacks stay put —
-  for the dahlia that's the amber centre) and the app's accent colour follows.
-- `--name` changes what people see: title, menus, About, Activities and this README.
-- `--id` is the internal reverse-DNS ID, used for the icon and menu-entry file names. It's optional.
-- The previous icon is kept in `data/backups/`. Running `./install.sh` afterwards replaces the old
-  menu entry, and if the old version was your default image viewer, the new one becomes the default.
+`tools/devkit.py` has the helpers:
 
-## Layout
+| Command | What it does |
+|---|---|
+| `devkit.py doctor` | Check this machine has everything Dahlia needs |
+| `devkit.py run IMAGE` | Run Dahlia and restart it whenever you save a source file |
+| `devkit.py test` | 65 automated checks with real key presses, in an off-screen display |
+| `devkit.py gallery` | Make `test-gallery/`: tricky test images (huge, tiny, rotated, broken…) |
+| `devkit.py formats` | One sample of every supported format (`--from PHOTO` to use your own) |
+| `devkit.py topbar` | Try the top-bar extension in a GNOME window, without logging out (`--shot FILE` saves a picture of its menu) |
+| `devkit.py shot IMAGE` | Screenshot Dahlia showing an image |
+| `devkit.py screens IMAGE…` | Remake the README screenshots (`--start N --controls all`) |
+| `devkit.py icons` | Re-render the icon sizes from the SVG |
+| `devkit.py rebrand …` | New name, app ID, icon or colour in one step (see below) |
+
+Tests and screenshots run in a private off-screen display, with their own settings, stars and
+Trash, so they never touch your desktop.
+
+### Rebranding
+
+```bash
+tools/devkit.py rebrand --color pink --preview     # look first: writes icon-preview.png
+tools/devkit.py rebrand --name "New Name" --icon logo.svg --id io.github.you.NewName
+./install.sh                                       # then restart GNOME
+```
+
+`--color` takes a name (pink, rose, blue, teal, gold…) or a hex code such as `"#ff8fc8"`.
+`--id` is optional. The old icon is kept in `data/backups/`.
+
+### Project layout
 
 ```
-bin/dahlia          launcher
-dahlia/app.py       application, windows, menus, accelerators, command line
-dahlia/window.py    window, auto-hiding bars, navigation, star, pinned/recent menus, file actions
-dahlia/canvas.py    GPU image canvas: zoom, pan, animation
-dahlia/loader.py    folder scan, natural sort, background decoding + cache
-dahlia/settings.py  settings, pinned images and the most-viewed list (small JSON files)
-dahlia/dialogs.py   properties, Settings (with keyboard shortcuts), about
-dahlia/style.css    the black look
-gnome-extension/    the top-bar dahlia (GNOME Shell 45–48)
-data/               icons (colour, PNG sizes, monochrome) and .desktop entry
-screens/            README screenshots
-tools/devkit.py     developer tools
-tools/make_symbolic_icon.py   draws the monochrome dahlia
+bin/dahlia              launcher
+dahlia/app.py           application, windows, menus, command line
+dahlia/window.py        the viewer window: bars, navigation, stars, file actions
+dahlia/canvas.py        GPU image canvas: zoom, pan, animation
+dahlia/grid.py          the folder grid (G)
+dahlia/loader.py        folder scanning and background decoding
+dahlia/decoders.py      RAW, Illustrator/PDF/EPS, Photoshop and other extra formats
+dahlia/jpegtools.py     lossless JPEG rotation
+dahlia/trash.py         undo for Move to Trash
+dahlia/settings.py      settings, stars and recent images
+dahlia/dialogs.py       Properties, Settings, About
+dahlia/style.css        the look
+gnome-extension/        the top-bar extension (GNOME 45–48)
+data/                   icons and the desktop entry
+screens/                README screenshots
+tools/                  developer tools
 ```

@@ -13,6 +13,7 @@ from gi.repository import Gdk, GLib, GObject, Graphene, Gsk, Gtk, Pango  # noqa:
 MIN_ZOOM = 0.02
 MAX_ZOOM = 40.0
 WHEEL_STEP = 1.18
+FINE_STEP = 1.035      # Ctrl + wheel: small steps for precise zooming
 
 _BLACK = Gdk.RGBA()
 _BLACK.parse("#000000")
@@ -264,10 +265,11 @@ class ImageCanvas(Gtk.Widget):
     def _on_scroll(self, ctrl, _dx, dy):
         if not self.has_image or dy == 0:
             return False
+        fine = bool(ctrl.get_current_event_state() & Gdk.ModifierType.CONTROL_MASK)
         if ctrl.get_unit() == Gdk.ScrollUnit.WHEEL:
-            factor = WHEEL_STEP ** (-dy)
+            factor = (FINE_STEP if fine else WHEEL_STEP) ** (-dy)
         else:  # smooth touchpad scrolling
-            factor = math.exp(-dy * 0.012)
+            factor = math.exp(-dy * (0.003 if fine else 0.012))
         self.zoom_by(factor, self.pointer)
         return True
 

@@ -7,6 +7,7 @@ feels instant.
 
 import os
 import re
+import subprocess
 from collections import OrderedDict
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
@@ -17,21 +18,16 @@ gi.require_version("GdkPixbuf", "2.0")
 from gi.repository import GdkPixbuf, GLib  # noqa: E402
 
 from . import APP_NAME  # noqa: E402
+from . import decoders  # noqa: E402
+from .decoders import DecodeError  # noqa: E402
 
-
-def _supported_extensions():
-    exts = set()
-    for fmt in GdkPixbuf.Pixbuf.get_formats():
-        if fmt.is_disabled():
-            continue
-        for ext in fmt.get_extensions():
-            exts.add(ext.lower())
-    # Formats that are images in name only, or that confuse people in a viewer.
-    exts -= {"ani", "cur", "apm", "wmf"}
-    return tuple(sorted(exts, key=len, reverse=True))
-
-
-SUPPORTED_EXTENSIONS = _supported_extensions()
+PIXBUF_EXTENSIONS = {ext.lower() for fmt in GdkPixbuf.Pixbuf.get_formats()
+                     if not fmt.is_disabled() for ext in fmt.get_extensions()}
+# Everything Dahlia can open (the Open dialog lists these) …
+ALL_EXTENSIONS = PIXBUF_EXTENSIONS | decoders.extra_extensions()
+# … and what ← → step through in a folder (PDFs there are documents, not pictures).
+SUPPORTED_EXTENSIONS = tuple(sorted(ALL_EXTENSIONS - decoders.NOT_IN_FOLDER_VIEW,
+                                    key=len, reverse=True))
 WRITABLE_FORMATS = {
     fmt.get_name(): [e.lower() for e in fmt.get_extensions()]
     for fmt in GdkPixbuf.Pixbuf.get_formats()
@@ -85,6 +81,7 @@ class LoadedImage:
     format_description: str = ""
     mime_types: list = field(default_factory=list)
     scalable: bool = False
+    decoder: str = "GdkPixbuf"               # what read it (shown in Properties)
     error: str = ""
 
     @property
@@ -95,42 +92,99 @@ class LoadedImage:
 
 
 def load_image(path, svg_edge=4096):
-    """Decode one file. Never raises: failures come back in .error."""
+    """Decode one file, trying GdkPixbuf and then the fallback decoders in
+    decoders.py. Never raises: failures come back in .error."""
     img = LoadedImage(path=path)
+    ext = os.path.splitext(path)[1].lower().lstrip(".")
+    first_error = None
     try:
-        fmt, w, h = GdkPixbuf.Pixbuf.get_file_info(path)
-        if fmt is None:
-            img.error = f"This file is not an image {APP_NAME} can read."
-            return img
-        img.format_name = fmt.get_name()
-        img.format_description = fmt.get_description()
-        img.mime_types = list(fmt.get_mime_types())
-        img.scalable = fmt.is_scalable()
-        img.width, img.height = w, h
+        if ext in decoders.RAW_EXTENSIONS:
+            try:
+                return _fill(img, *decoders.decode_raw(path), decoder="built-in preview")
+            except DecodeError as e:
+                first_error = str(e)      # e.g. a DNG with no preview: try the rest
+        if ext in decoders.DOCUMENT_EXTENSIONS:
+            tool = ("pdftoppm (Poppler)" if ext in ("ai", "pdf") and decoders.PDFTOPPM
+                    else "Ghostscript")
+            return _fill(img, *decoders.decode_document(path, svg_edge), decoder=tool,
+                         scalable=True)
 
-        if img.format_name in ("gif", "webp"):
-            anim = GdkPixbuf.PixbufAnimation.new_from_file(path)
-            if not anim.is_static_image():
-                img.animation = anim
-                img.pixbuf = anim.get_static_image()
-                img.width, img.height = anim.get_width(), anim.get_height()
+        try:
+            if _load_with_pixbuf(img, path, svg_edge):
+                if img.format_name == "png" and decoders.Image and decoders.is_apng(path):
+                    try:
+                        return _fill(img, *decoders.decode_pillow(path), decoder="Pillow")
+                    except DecodeError:
+                        pass              # show the first frame, as GdkPixbuf did
                 return img
+        except GLib.Error as e:
+            first_error = first_error or e.message
 
-        if img.scalable and w > 0 and h > 0:
-            # Render vector images large enough to stay sharp when zoomed in.
-            scale = max(1.0, svg_edge / max(w, h))
-            pb = GdkPixbuf.Pixbuf.new_from_file_at_scale(
-                path, round(w * scale), round(h * scale), True
-            )
-        else:
-            pb = GdkPixbuf.Pixbuf.new_from_file(path)
-            pb = pb.apply_embedded_orientation() or pb
-            img.width, img.height = pb.get_width(), pb.get_height()
-        img.pixbuf = pb
-    except GLib.Error as e:
-        img.error = e.message
+        order = [("Pillow", decoders.decode_pillow), ("ffmpeg", decoders.decode_ffmpeg)]
+        if ext in decoders.PREFER_FFMPEG:
+            order.reverse()
+        for name, decode in order:
+            if name == "Pillow" and decoders.Image is None:
+                continue
+            if name == "ffmpeg" and not decoders.FFMPEG:
+                continue
+            try:
+                return _fill(img, *decode(path), decoder=name)
+            except DecodeError as e:
+                first_error = first_error or str(e)
+        img.error = (f"{APP_NAME} can't read this file.\n{first_error}" if first_error
+                     else f"This file is not an image {APP_NAME} can read.")
+    except (OSError, subprocess.TimeoutExpired) as e:
+        img.error = getattr(e, "strerror", None) or str(e)
     except Exception as e:  # pragma: no cover - defensive
         img.error = str(e)
+    return img
+
+
+def _load_with_pixbuf(img, path, svg_edge):
+    """GdkPixbuf's own loaders. False if none of them knows the file."""
+    fmt, w, h = GdkPixbuf.Pixbuf.get_file_info(path)
+    if fmt is None:
+        return False
+    img.format_name = fmt.get_name()
+    img.format_description = fmt.get_description()
+    img.mime_types = list(fmt.get_mime_types())
+    img.scalable = fmt.is_scalable()
+    img.width, img.height = w, h
+
+    if img.format_name in ("gif", "webp", "ani"):
+        anim = GdkPixbuf.PixbufAnimation.new_from_file(path)
+        if not anim.is_static_image():
+            img.animation = anim
+            img.pixbuf = anim.get_static_image()
+            img.width, img.height = anim.get_width(), anim.get_height()
+            return True
+
+    if img.scalable and w > 0 and h > 0:
+        # Render vector images large enough to stay sharp when zoomed in.
+        scale = max(1.0, svg_edge / max(w, h))
+        pb = GdkPixbuf.Pixbuf.new_from_file_at_scale(path, round(w * scale), round(h * scale), True)
+    else:
+        pb = GdkPixbuf.Pixbuf.new_from_file(path)
+        pb = pb.apply_embedded_orientation() or pb
+        img.width, img.height = pb.get_width(), pb.get_height()
+    img.pixbuf = pb
+    return True
+
+
+def _fill(img, result, description, decoder, scalable=False):
+    if isinstance(result, GdkPixbuf.PixbufAnimation) and not result.is_static_image():
+        img.animation = result
+        img.pixbuf = result.get_static_image()
+    else:
+        img.animation = None
+        img.pixbuf = result if isinstance(result, GdkPixbuf.Pixbuf) else result.get_static_image()
+    img.width, img.height = img.pixbuf.get_width(), img.pixbuf.get_height()
+    img.format_name = os.path.splitext(img.path)[1].lower().lstrip(".")
+    img.format_description = description
+    img.scalable = scalable
+    img.decoder = decoder
+    img.error = ""
     return img
 
 

@@ -2,3 +2,4 @@ test-gallery/
 *.png
 !data/**/*.png
 __pycache__/
+test-formats/

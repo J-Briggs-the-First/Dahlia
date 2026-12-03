@@ -82,6 +82,13 @@ window.dahlia popovermenubar > item:selected {
   border-radius: 999px;
   padding: 8px 20px;
 }
+.toast .toast-action {
+  color: @accent;
+  font-weight: bold;
+  padding: 0 10px;
+  min-height: 26px;
+  border-radius: 999px;
+}
 
 /* The window's own title bar is an empty box: no height, nothing drawn. */
 window.dahlia > .notitle {
@@ -137,8 +144,26 @@ window.dahlia-settings .mouse-key {
 .pin-star.pinned:hover {
   color: @accent;
 }
-.pin-badge {
-  color: @accent;
-  opacity: 0.9;
-  -gtk-icon-shadow: 0 1px 3px rgba(0, 0, 0, 0.7);
+
+/* Folder grid (G) */
+.folder-grid {
+  background: rgba(0, 0, 0, 0.94);
+}
+.folder-grid gridview {
+  background: transparent;
+  padding: 52px 24px 96px 24px;   /* clear of the menu strip and bottom bar */
+}
+.folder-grid gridview > child {
+  border-radius: 10px;
+}
+.folder-grid gridview > child:hover {
+  background: rgba(255, 255, 255, 0.06);
+}
+.folder-grid gridview > child:selected {
+  background: alpha(@accent, 0.18);
+  box-shadow: inset 0 0 0 2px alpha(@accent, 0.8);
+}
+.folder-grid .thumb-label {
+  color: rgba(255, 255, 255, 0.7);
+  font-size: smaller;
 }
