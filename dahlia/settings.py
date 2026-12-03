@@ -38,29 +38,55 @@ def _save(path, data):
 
 
 class OpenImages:
-    """Which images Dahlia has open right now, for the top-bar menu:
-    ~/.local/state/dahlia/open.json = {"pid", "active", "open": [paths]}.
-    The pid lets the menu ignore the file if Dahlia has quit or crashed."""
+    """Which images Dahlia has open right now, for the top-bar menu. Each running
+    Dahlia keeps its own file, ~/.local/state/dahlia/open/<pid>.json =
+    {"pid", "active", "open": [paths], "time"}, so several copies (Settings ›
+    multiple windows) don't overwrite each other. The pid lets the menu ignore
+    a file whose Dahlia has quit or crashed; "time" says which one was used last."""
 
-    def __init__(self, path=None):
-        self.path = path or os.path.join(STATE_DIR, "open.json")
+    def __init__(self, folder=None):
+        self.folder = folder or os.path.join(STATE_DIR, "open")
+        self.path = os.path.join(self.folder, f"{os.getpid()}.json")
         self._last = None
+        self._tidied = False
 
     def publish(self, active, paths):
         data = {"pid": os.getpid(), "active": active, "open": sorted(set(paths))}
         if data == self._last:
             return
-        self._last = data
+        self._last = dict(data)
+        data["time"] = time.time()
         try:
             _save(self.path, data)
         except OSError:
             pass
+        if not self._tidied:
+            self._tidied = True
+            self._tidy()
+
+    def _tidy(self):
+        """Remove files left by a Dahlia that crashed, and the single open.json
+        an earlier version used."""
+        try:
+            os.remove(os.path.join(os.path.dirname(self.folder), "open.json"))
+        except OSError:
+            pass
+        try:
+            names = os.listdir(self.folder)
+        except OSError:
+            return
+        for name in names:
+            pid = name[:-5] if name.endswith(".json") else ""
+            if pid.isdigit() and not os.path.exists(f"/proc/{pid}"):
+                try:
+                    os.remove(os.path.join(self.folder, name))
+                except OSError:
+                    pass
 
     def clear(self):
-        """On quit: remove the file, if it is still ours."""
+        """On quit: remove our file."""
         try:
-            if _load(self.path).get("pid") == os.getpid():
-                os.remove(self.path)
+            os.remove(self.path)
         except OSError:
             pass
 

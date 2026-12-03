@@ -28,6 +28,8 @@ import time
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 from dahlia import APP_ID, APP_NAME  # noqa: E402  (one place for the name and ID)
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import format_writers  # noqa: E402  (PSD, XCF, Krita, OpenRaster test files)
 ICON_SVG = os.path.join(ROOT, "data", f"{APP_ID}.svg")
 LAUNCHER = os.path.join(ROOT, "bin", "dahlia")
 DEFAULT_GALLERY = os.path.join(ROOT, "test-gallery")
@@ -66,7 +68,11 @@ def cmd_doctor(_args):
         say(f"Pillow {PIL.__version__} (camera details in Properties)", True)
     except ImportError:
         say("Pillow not installed — optional (sudo apt install python3-pil)", None)
-    for tool, why, pkg in (("Xvfb", "off-screen tests and screenshots", "xvfb"),
+    for tool, why, pkg in (("ffmpeg", "JPEG XL, OpenEXR, HDR, DDS", "ffmpeg"),
+                           ("pdftoppm", "Illustrator, PDF, CorelDRAW, Visio, EMF", "poppler-utils"),
+                           ("gs", "EPS and PostScript", "ghostscript"),
+                           ("soffice", "CorelDRAW, Visio, Publisher, EMF, PICT", "libreoffice-draw"),
+                           ("Xvfb", "off-screen tests and screenshots", "xvfb"),
                            ("xdotool", "simulated key presses in tests", "xdotool")):
         found = shutil.which(tool)
         say(f"{tool}: {'found' if found else f'missing — needed for {why} (sudo apt install {pkg})'}",
@@ -448,7 +454,38 @@ FORMAT_SAMPLES = [
     ("texture.dds", "DirectDraw Surface", False), ("photo.exr", "OpenEXR (HDR)", False),
     ("photo.hdr", "Radiance HDR", False), ("photo.pcx", "PCX", False), ("photo.sgi", "SGI", False),
     ("photo.ppm", "Netpbm PPM", False), ("mono.xbm", "X bitmap", False),
+    ("photo-16bit.psd", "Photoshop, 16-bit", False),
+    ("large.psb", "Photoshop large document (PSB)", False),
+    ("print-cmyk.psd", "Photoshop, CMYK", False),
+    ("layers-only.psd", "Photoshop without Maximize Compatibility", False),
+    ("painting.xcf", "GIMP", False), ("painting.kra", "Krita", False),
+    ("painting.ora", "OpenRaster", False),
 ]
+if shutil.which("soffice"):
+    FORMAT_SAMPLES.append(("drawing.emf", "Windows EMF (via LibreOffice)", False))
+
+
+def _sample_layers(base):
+    """Layers for the layered samples, top first: a hidden red layer, a
+    half-transparent gold band, and the picture."""
+    from PIL import Image
+    w, h = base.size
+    band = Image.new("RGBA", (w // 2, h // 5), (255, 200, 60, 255))
+    return [{"im": Image.new("RGBA", base.size, (255, 0, 0, 255)), "visible": False},
+            {"im": band, "x": w // 4, "y": h // 10, "opacity": 128},
+            {"im": base.convert("RGBA")}]
+
+
+def _write_emf(path):
+    """An EMF drawing, made by LibreOffice from the SVG sample."""
+    with tempfile.TemporaryDirectory(prefix="dahlia-emf-") as tmp:
+        svg = os.path.join(tmp, "drawing.svg")
+        _write_vector_svg(svg)
+        profile = "file://" + os.path.join(tmp, "profile")
+        subprocess.run(["soffice", f"-env:UserInstallation={profile}", "--headless",
+                        "--norestore", "--convert-to", "emf", "--outdir", tmp, svg],
+                       capture_output=True, timeout=120, check=True)
+        shutil.move(os.path.join(tmp, "drawing.emf"), path)
 
 
 def _sample_source(src):
@@ -466,18 +503,6 @@ def _sample_source(src):
               fill=(25, 22, 30))
     d.ellipse([1180, 260, 1320, 400], fill=(255, 214, 120))
     return im
-
-
-def _write_psd(im, path):
-    """A flattened 8-bit RGB Photoshop file (the merged image every PSD carries)."""
-    im = im.convert("RGB")
-    w, h = im.size
-    with open(path, "wb") as fh:
-        fh.write(b"8BPS" + struct.pack(">H6xHIIHH", 1, 3, h, w, 8, 3))
-        fh.write(struct.pack(">I", 0) * 3)            # colour mode, resources, layers: none
-        fh.write(struct.pack(">H", 0))                # raw (uncompressed) image data
-        for band in im.split():                       # planar: all R, then G, then B
-            fh.write(band.tobytes())
 
 
 def _write_dng(im, path):
@@ -633,7 +658,19 @@ def make_format_samples(out, src=None, log=True):
         "photo.avif": lambda: ffmpeg("photo.avif", "-c:v", "libaom-av1", "-still-picture", "1",
                                      "-crf", "30", "-pix_fmt", "yuv420p"),
         "photo.jxl": lambda: ffmpeg("photo.jxl", "-c:v", "libjxl", "-distance", "1"),
-        "photo.psd": lambda: _write_psd(base, p("photo.psd")),
+        "photo.psd": lambda: format_writers.write_psd(base, p("photo.psd")),
+        "photo-16bit.psd": lambda: format_writers.write_psd(base, p("photo-16bit.psd"), depth=16),
+        "large.psb": lambda: format_writers.write_psd(base, p("large.psb"), version=2),
+        "print-cmyk.psd": lambda: format_writers.write_psd(base, p("print-cmyk.psd"), mode="CMYK"),
+        "layers-only.psd": lambda: format_writers.write_psd(
+            base, p("layers-only.psd"), real_merged=False, layers=_sample_layers(base)[::-1]),
+        "painting.xcf": lambda: format_writers.write_xcf(base.size, _sample_layers(base),
+                                                        p("painting.xcf")),
+        "painting.kra": lambda: format_writers.write_kra(base, p("painting.kra")),
+        "painting.ora": lambda: format_writers.write_ora(
+            base.size, [dict(d, opacity=d.get("opacity", 255) / 255) for d in _sample_layers(base)],
+            p("painting.ora")),
+        "drawing.emf": lambda: _write_emf(p("drawing.emf")),
         "artwork.ai": lambda: _write_cairo(base, p("artwork.ai"), "ai"),
         "artwork.eps": lambda: _write_cairo(base, p("artwork.eps"), "eps"),
         "document.pdf": lambda: _write_cairo(base, p("document.pdf"), "pdf"),
@@ -715,11 +752,12 @@ def cmd_topbar(args):
     with open(os.path.join(state, "recent.json"), "w") as fh:
         json.dump({"images": {os.path.join(gallery, n): {"count": 20 - i, "last": now}
                               for i, n in enumerate(names[8:])}}, fh)
-    # As if Dahlia had the first two starred images open (this process stands
-    # in for it, so the menu's "is Dahlia running?" check passes).
-    with open(os.path.join(state, "open.json"), "w") as fh:
+    # As if Dahlia had the first starred image open (this process stands in
+    # for it, so the menu's "is Dahlia running?" check passes).
+    os.makedirs(os.path.join(state, "open"))
+    with open(os.path.join(state, "open", f"{os.getpid()}.json"), "w") as fh:
         json.dump({"pid": os.getpid(), "active": os.path.join(gallery, names[0]),
-                   "open": [os.path.join(gallery, n) for n in names[:2]]}, fh)
+                   "open": [os.path.join(gallery, names[0])], "time": now}, fh)
     env = {"PATH": os.environ.get("PATH", ""), "HOME": home, "XDG_RUNTIME_DIR": runtime,
            "DISPLAY": os.environ.get("DISPLAY", ":0"), "LANG": os.environ.get("LANG", "C.UTF-8")}
     if shot is None:
@@ -748,6 +786,14 @@ for i in $(seq 1 60); do gdbus introspect --session --dest org.gnome.Shell \
     --object-path /org/gnome/Shell >/dev/null 2>&1 && break; sleep 0.5; done
 sleep 4
 gnome-extensions info {read_const("EXTENSION_UUID")} > "{home}/info.txt" 2>&1
+# A real Dahlia with the third starred image, standing in for an older copy
+# that doesn't say what it has open: the menu must find it by its window.
+WAYLAND_DISPLAY=$(basename $(ls -d "$XDG_RUNTIME_DIR"/wayland-? | head -1)) GDK_BACKEND=wayland \
+    "$HOME/.local/bin/dahlia" "{os.path.join(gallery, names[2])}" > "{home}/dahlia.log" 2>&1 &
+for i in $(seq 1 40); do ls "{state}"/open/*.json 2>/dev/null | grep -v "/{os.getpid()}.json" \
+    | grep -q . && break; sleep 0.25; done
+sleep 1
+find "{state}/open" -name '*.json' ! -name '{os.getpid()}.json' -delete
 w=$(xdotool search --onlyvisible --name gnome-shell | tail -1)
 xdotool windowfocus --sync "$w"
 # the nested window is drawn at 3/4 scale: shell (93, 16) is window (124, 21)
@@ -844,6 +890,144 @@ def cmd_screens(args):
 
 # ----------------------------------------------------------------------- test
 
+def _check_own_readers(check, out):
+    """Dahlia's own readers (Photoshop, GIMP, embedded previews, LibreOffice)
+    against files whose content is known."""
+    import base64
+    import gzip
+    import io
+
+    from PIL import Image, ImageChops, ImageStat
+
+    from dahlia import loader
+    os.makedirs(out, exist_ok=True)
+    base = _sample_source(None).resize((400, 250))
+    layered = _sample_layers(base)                    # top first
+    expected = base.convert("RGBA")                   # what the layered files should look like
+    band = layered[1]
+    tinted = band["im"].copy()
+    tinted.putalpha(128)
+    expected.alpha_composite(tinted, (band["x"], band["y"]))
+
+    def shown(path):
+        img = loader.load_image(path)
+        if img.error:
+            return None, img
+        pb = img.pixbuf
+        mode = "RGBA" if pb.get_has_alpha() else "RGB"
+        return Image.frombytes(mode, (pb.get_width(), pb.get_height()), pb.get_pixels(),
+                               "raw", mode, pb.get_rowstride()).convert("RGB"), img
+
+    def differs(path, ref, limit):
+        im, img = shown(path)
+        if im is None:
+            return f"{os.path.basename(path)}: {img.error}"
+        if im.size != ref.size:
+            return f"{os.path.basename(path)}: {im.size} instead of {ref.size}"
+        d = max(ImageStat.Stat(ImageChops.difference(im, ref.convert("RGB"))).mean)
+        return f"{os.path.basename(path)}: differs by {d:.1f}" if d > limit else None
+
+    psd_cases = {
+        "rgb-8bit.psd": dict(), "rgb-uncompressed.psd": dict(rle=False),
+        "rgb-16bit.psd": dict(depth=16), "rgb-32bit.psd": dict(depth=32),
+        "large.psb": dict(version=2), "large-16bit.psb": dict(version=2, depth=16),
+        "lab.psd": dict(mode="LAB"), "transparent.psd": dict(alpha=True, layers=layered[2:]),
+    }
+    bad = []
+    for name, kw in psd_cases.items():
+        format_writers.write_psd(base, os.path.join(out, name), **kw)
+        bad.append(differs(os.path.join(out, name), base, 1.5))
+    format_writers.write_psd(base, os.path.join(out, "cmyk.psd"), mode="CMYK")
+    bad.append(differs(os.path.join(out, "cmyk.psd"), base, 6))
+    format_writers.write_psd(base, os.path.join(out, "grey-16bit.psd"), mode="L", depth=16)
+    bad.append(differs(os.path.join(out, "grey-16bit.psd"), base.convert("L"), 1.5))
+    bad = [b for b in bad if b]
+    check("Photoshop: 8/16/32-bit, PSB, CMYK, Lab, greyscale and transparent files all match "
+          "the original", not bad, "\n".join(bad))
+
+    bad = []
+    format_writers.write_psd(base, os.path.join(out, "layers.psd"), real_merged=False,
+                             layers=layered[::-1])
+    format_writers.write_psd(base, os.path.join(out, "layers-16bit.psb"), version=2, depth=16,
+                             real_merged=False, layers_in_block=True, layers=layered[::-1])
+    for name in ("layers.psd", "layers-16bit.psb"):
+        bad.append(differs(os.path.join(out, name), expected, 1.5))
+    format_writers.write_psd(base, os.path.join(out, "preview-only.psd"), real_merged=False,
+                             thumbnail=True)
+    im, img = shown(os.path.join(out, "preview-only.psd"))
+    if im is None or "preview" not in img.format_description:
+        bad.append(f"preview-only.psd: {img.error or img.format_description}")
+    bad = [b for b in bad if b]
+    check("Photoshop saved without Maximize Compatibility: the layers are combined (hidden "
+          "layer left out, opacity kept), or the stored preview is shown", not bad, "\n".join(bad))
+
+    bad = []
+    format_writers.write_xcf(base.size, layered, os.path.join(out, "gimp.xcf"))
+    format_writers.write_xcf(base.size, layered, os.path.join(out, "gimp-plain.xcf"), rle=False)
+    with open(os.path.join(out, "gimp.xcf"), "rb") as src:
+        data = src.read()
+    with open(os.path.join(out, "gimp.xcf.gz"), "wb") as fh:
+        fh.write(gzip.compress(data))
+    for name in ("gimp.xcf", "gimp-plain.xcf", "gimp.xcf.gz"):
+        bad.append(differs(os.path.join(out, name), expected, 1.5))
+    bad = [b for b in bad if b]
+    check("GIMP XCF (also .xcf.gz): layers combined with offsets, opacity and hidden layers",
+          not bad, "\n".join(bad))
+
+    bad = []
+    format_writers.write_kra(base, os.path.join(out, "art.kra"))
+    bad.append(differs(os.path.join(out, "art.kra"), base, 0.5))
+    format_writers.write_ora(base.size, [dict(d, opacity=d.get("opacity", 255) / 255)
+                                         for d in layered], os.path.join(out, "art.ora"))
+    bad.append(differs(os.path.join(out, "art.ora"), expected, 1.5))
+    bad = [b for b in bad if b]
+    check("Krita shows its full merged image; OpenRaster combines its layers",
+          not bad, "\n".join(bad))
+
+    # Apps that keep a picture inside an otherwise unreadable file. These files
+    # are stand-ins (junk around real PNG / JPEG / base64 data), not real ones.
+    def png(im):
+        b = io.BytesIO()
+        im.save(b, "PNG")
+        return b.getvalue()
+
+    def jpeg(im):
+        b = io.BytesIO()
+        im.save(b, "JPEG")
+        return b.getvalue()
+
+    small = base.resize((64, 40))
+    junk = bytes(range(256)) * 20
+    stand_ins = {
+        "art.afdesign": junk + png(small) + junk + png(base) + junk,
+        "art.clip": b"CSFCHUNK" + junk + png(base) + junk,
+        "art.indd": junk + b"<xmpGImg:image>" + base64.encodebytes(jpeg(base))
+        .replace(b"\n", b"&#xA;") + b"</xmpGImg:image>" + junk,
+        "art.pdn": b"PDN3\x00\x10\x00<pdnImage><custom><thumb png=\""
+        + base64.b64encode(png(base)) + b"\" /></custom></pdnImage>" + junk,
+    }
+    bad = []
+    for name, data in stand_ins.items():
+        with open(os.path.join(out, name), "wb") as fh:
+            fh.write(data)
+        bad.append(differs(os.path.join(out, name), base, 3))
+    bad = [b for b in bad if b]
+    check("the picture saved inside Affinity, Clip Studio, InDesign and Paint.NET files is "
+          "found (the largest one)", not bad, "\n".join(bad))
+
+    if shutil.which("soffice"):
+        emf = os.path.join(out, "drawing.emf")
+        _write_emf(emf)
+        t0 = time.time()
+        first = loader.load_image(emf, svg_edge=800)
+        t1 = time.time()
+        again = loader.load_image(emf, svg_edge=800)
+        t2 = time.time()
+        check("EMF opens through LibreOffice, and is quick the second time (cached)",
+              not first.error and first.decoder == "LibreOffice" and not again.error
+              and t2 - t1 < 1.5, f"{first.error} {t1 - t0:.1f}s then {t2 - t1:.1f}s")
+
+
 def cmd_test(_args):
     gallery = os.path.join(tempfile.mkdtemp(prefix="dahlia-gallery-"), "gallery")
     with open(os.devnull, "w") as quiet:
@@ -887,10 +1071,11 @@ def cmd_test(_args):
         s = h.wait_for(lambda s: s["index"] == 0, what="Home")
         check("Home → first image", True)
 
-        # The top-bar menu learns what is open from open.json.
+        # The top-bar menu learns what is open from open/<pid>.json.
         def open_json():
             try:
-                with open(os.path.join(h.state_home, "dahlia", "open.json")) as fh:
+                with open(os.path.join(h.state_home, "dahlia", "open",
+                                       f"{h.app.pid}.json")) as fh:
                     return json.load(fh)
             except (OSError, ValueError):
                 return {}
@@ -901,7 +1086,7 @@ def cmd_test(_args):
             if data.get("active") == s["path"]:
                 break
             time.sleep(0.1)
-        check("the open image is shared with the top-bar menu (open.json, with the app's pid)",
+        check("the open image is shared with the top-bar menu (open/<pid>.json)",
               data.get("active") == s["path"] and s["path"] in data.get("open", [])
               and data.get("pid") == h.app.pid, str(data))
         h.key("Home")
@@ -1204,6 +1389,7 @@ def cmd_test(_args):
     dng = loader.load_image(os.path.join(fmt_dir, "camera.dng"))
     check("camera RAW shows the full-size preview, not the tiny thumbnail",
           dng.width == 1600, f"{dng.width}x{dng.height}")
+    _check_own_readers(check, os.path.join(os.path.dirname(gallery), "own-readers"))
     in_folder = loader.list_images(fmt_dir)
     check("← → step through every image format (PDFs are left out of folder view)",
           len(in_folder) == len(samples) - 1, str(len(in_folder)))

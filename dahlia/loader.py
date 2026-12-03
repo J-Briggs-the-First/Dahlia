@@ -95,9 +95,16 @@ def load_image(path, svg_edge=4096):
     """Decode one file, trying GdkPixbuf and then the fallback decoders in
     decoders.py. Never raises: failures come back in .error."""
     img = LoadedImage(path=path)
-    ext = os.path.splitext(path)[1].lower().lstrip(".")
+    ext = decoders.file_ext(path)
     first_error = None
     try:
+        own = decoders.own_decoder(path, svg_edge)
+        if own is not None:
+            name, decode, scalable = own
+            try:
+                return _fill(img, *decode(), decoder=name, scalable=scalable)
+            except DecodeError as e:
+                first_error = str(e)      # e.g. an odd PSD: Pillow / ffmpeg may still cope
         if ext in decoders.RAW_EXTENSIONS:
             try:
                 return _fill(img, *decoders.decode_raw(path), decoder="built-in preview")
@@ -180,7 +187,7 @@ def _fill(img, result, description, decoder, scalable=False):
         img.animation = None
         img.pixbuf = result if isinstance(result, GdkPixbuf.Pixbuf) else result.get_static_image()
     img.width, img.height = img.pixbuf.get_width(), img.pixbuf.get_height()
-    img.format_name = os.path.splitext(img.path)[1].lower().lstrip(".")
+    img.format_name = decoders.file_ext(img.path)
     img.format_description = description
     img.scalable = scalable
     img.decoder = decoder

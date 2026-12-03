@@ -5,11 +5,13 @@
 // Window and Settings, then your starred and most-viewed images. Starred
 // images that are open have a solid gold star; the others a gold outline.
 // It reads the small JSON files the viewer keeps in ~/.local/state/dahlia,
-// fresh each time it opens.
+// fresh each time it opens, and looks at which @APP_NAME@ windows are on
+// screen (so an older copy of @APP_NAME@ that is still running counts too).
 
 import GLib from 'gi://GLib';
 import Gio from 'gi://Gio';
 import GObject from 'gi://GObject';
+import Meta from 'gi://Meta';
 import St from 'gi://St';
 
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
@@ -55,16 +57,83 @@ export function mostViewed(skip = new Set()) {
         .filter(isFile);
 }
 
-// What the viewer has open: {active, open: Set}. Empty if it isn't running
-// (the pid in the file must still be alive, so a crash leaves nothing stale).
-export function openImages() {
-    const data = readJson('open.json');
-    const alive = Number.isInteger(data.pid) &&
-        GLib.file_test(`/proc/${data.pid}`, GLib.FileTest.EXISTS);
-    if (!alive)
-        return {active: null, open: new Set()};
-    const active = typeof data.active === 'string' && isFile(data.active) ? data.active : null;
-    return {active, open: new Set(Array.isArray(data.open) ? data.open : [])};
+const pidAlive = pid => Number.isInteger(pid) &&
+    GLib.file_test(`/proc/${pid}`, GLib.FileTest.EXISTS);
+
+// Every viewed image, the most recently viewed first.
+function lastViewed() {
+    const images = readJson('recent.json').images ?? {};
+    return Object.entries(images)
+        .sort((a, b) => (b[1].last ?? 0) - (a[1].last ?? 0))
+        .map(([path]) => path);
+}
+
+// What each running viewer says it has open: open/<pid>.json files.
+// A file whose pid is gone (a crash) is ignored.
+function publishedOpen() {
+    const found = [];
+    let names = [];
+    try {
+        const dir = Gio.File.new_for_path(GLib.build_filenamev([STATE_DIR, 'open']));
+        const it = dir.enumerate_children('standard::name', Gio.FileQueryInfoFlags.NONE, null);
+        for (let info; (info = it.next_file(null));)
+            names.push(info.get_name());
+        it.close(null);
+    } catch {
+        names = [];
+    }
+    for (const name of names.filter(n => n.endsWith('.json'))) {
+        const data = readJson(`open/${name}`);
+        if (!pidAlive(data.pid))
+            continue;
+        found.push({
+            pid: data.pid,
+            active: typeof data.active === 'string' ? data.active : null,
+            open: Array.isArray(data.open) ? data.open : [],
+            time: data.time ?? 0,
+        });
+    }
+    return found;
+}
+
+// The viewer's windows, the one used last first.
+function viewerWindows() {
+    return global.display.get_tab_list(Meta.TabList.NORMAL_ALL, null)
+        .filter(w => (w.get_gtk_application_id() ?? '').startsWith(APP_ID));
+}
+
+// What the viewer has open: {active, open: Set}. Each running copy says so
+// in its own file. A window with no file behind it belongs to an older copy
+// of the viewer: its title ("name — Dahlia") is matched against KNOWN paths
+// (newest first), so its image still counts as open.
+export function openImages(known = []) {
+    const published = publishedOpen();
+    const open = new Set(published.flatMap(p => p.open));
+    const byPid = new Map(published.map(p => [p.pid, p]));
+    const byName = new Map();
+    for (const path of known) {
+        const name = GLib.path_get_basename(path);
+        if (!byName.has(name))
+            byName.set(name, path);
+    }
+    const suffix = ` — ${APP_NAME}`;
+    let active;
+    for (const win of viewerWindows()) {
+        let path = byPid.get(win.get_pid())?.active ?? null;
+        if (!byPid.has(win.get_pid())) {
+            const title = win.get_title() ?? '';
+            path = title.endsWith(suffix) ? byName.get(title.slice(0, -suffix.length)) ?? null : null;
+            if (path)
+                open.add(path);
+        }
+        if (active === undefined)
+            active = path;
+    }
+    if (active === undefined) {        // no windows to go by (or none we can see)
+        const last = published.sort((a, b) => b.time - a.time)[0];
+        active = last?.active ?? null;
+    }
+    return {active: active && isFile(active) ? active : null, open};
 }
 
 function shortName(path) {
@@ -156,7 +225,7 @@ class DahliaIndicator extends PanelMenu.Button {
 
         const pinned = pinnedImages();
         const starred = new Set(pinned);
-        const {active, open} = openImages();
+        const {active, open} = openImages([...lastViewed(), ...pinned]);
 
         // The image open in the viewer right now: click to bring it forward.
         if (active) {
@@ -189,7 +258,7 @@ class DahliaIndicator extends PanelMenu.Button {
                 'dahlia-pinned', 'More');
         }
 
-        const recent = mostViewed(new Set(pinned)).slice(0, MAX_RECENT);
+        const recent = mostViewed(starred).slice(0, MAX_RECENT);
         if (recent.length > 0) {
             this._addImageSection('Most viewed', recent, 'image-x-generic-symbolic', null,
                 'More');

@@ -40,6 +40,9 @@ formats use tools Ubuntu usually has already; to make sure you have them all:
 sudo apt install ffmpeg python3-pil ghostscript poppler-utils
 ```
 
+CorelDRAW, Visio, Publisher and EMF files are drawn by LibreOffice. Ubuntu's desktop includes
+it; if yours doesn't, add `sudo apt install libreoffice-draw`.
+
 ---
 
 ## Using Dahlia
@@ -183,16 +186,20 @@ Dahlia opens over 100 formats. **Image ▸ Image Properties** shows what read ea
 | Formats | Notes |
 |---|---|
 | JPEG, PNG, GIF, WebP, SVG, TIFF, BMP, ICO, TGA, HEIC, AVIF, and more | Animated GIF, WebP and PNG play |
-| **Photoshop** (`.psd`) | Shows the flattened image |
+| **Photoshop** (`.psd`, `.psb`) | Every colour mode (RGB, CMYK, Lab, greyscale, indexed) at 8, 16 or 32 bits, with the file's colour profile. Files saved without *Maximize Compatibility* are rebuilt from their layers |
+| **GIMP** (`.xcf`, `.xcf.gz`) | The layers combined as GIMP shows them (blend modes other than Normal are drawn as Normal) |
+| **Krita** (`.kra`), **OpenRaster** (`.ora`) | The full image |
 | **Illustrator** (`.ai`), PDF, EPS | First page, sharp at any zoom |
 | **Camera RAW**: DNG, CR2, CR3, NEF, ARW, ORF, RW2, RAF, PEF and more | Shows the full-size preview the camera saved in the file |
+| **Affinity** Photo / Designer / Publisher, **Clip Studio Paint**, **InDesign**, **Paint.NET**, **Sketch**, **Figma**, **Adobe XD**, **Procreate**, **Pixelmator Pro** | Shows the preview the app saves in the file, which can be smaller than the artwork |
+| **CorelDRAW**, **Visio**, **Publisher**, **FreeHand**, **PageMaker**, **EMF**, Mac **PICT**, CGM, WordPerfect Graphics | Drawn by LibreOffice: a second or two the first time, then instant |
 | JPEG XL, OpenEXR, HDR | Need ffmpeg (see [Install](#install)) |
 | JPEG 2000, QOI, DDS, PCX, SGI, and others | |
 
-← → skip PDFs in a folder, since they're usually documents; open them directly if you want to
-see one. **Make Dahlia the default** covers everyday photo and web formats only, so Photoshop,
-Illustrator and RAW files keep opening in your usual apps. Dahlia is listed under
-**Open With** for them.
+← → skip PDFs, Publisher and PageMaker files in a folder, since they're usually documents; open
+them directly if you want to see one. **Make Dahlia the default** covers everyday photo and web formats only. Design files (Photoshop,
+GIMP, CorelDRAW, Illustrator, RAW…) keep opening in the app you already use for them, and Dahlia
+is listed under **Open With**.
 
 <p>
   <img src="screens/7.jpg" width="24%" alt="An animated GIF">
@@ -251,6 +258,7 @@ If Dahlia is already running, the command goes to it.
 | Starred and recent images | `~/.local/state/dahlia/` |
 | The installed app | `~/.local/share/dahlia/` and `~/.local/bin/dahlia` |
 | The top-bar extension | `~/.local/share/gnome-shell/extensions/dahlia@j-briggs-the-first.github.io/` |
+| CorelDRAW, Visio, EMF… already drawn once | `~/.cache/dahlia/` (safe to delete) |
 
 ---
 
@@ -269,7 +277,7 @@ bin/dahlia path/to/image.jpg
 |---|---|
 | `devkit.py doctor` | Check this machine has everything Dahlia needs |
 | `devkit.py run IMAGE` | Run Dahlia and restart it whenever you save a source file |
-| `devkit.py test` | 66 automated checks with real key presses, in an off-screen display |
+| `devkit.py test` | 72 automated checks with real key presses, in an off-screen display |
 | `devkit.py gallery` | Make `test-gallery/`: tricky test images (huge, tiny, rotated, broken…) |
 | `devkit.py formats` | One sample of every supported format (`--from PHOTO` to use your own) |
 | `devkit.py topbar` | Try the top-bar extension in a GNOME window, without logging out (`--shot FILE` saves a picture of its menu) |
@@ -301,7 +309,11 @@ dahlia/window.py        the viewer window: bars, navigation, stars, file actions
 dahlia/canvas.py        GPU image canvas: zoom, pan, animation
 dahlia/grid.py          the folder grid (G)
 dahlia/loader.py        folder scanning and background decoding
-dahlia/decoders.py      RAW, Illustrator/PDF/EPS, Photoshop and other extra formats
+dahlia/decoders.py      RAW, Illustrator/PDF/EPS and the other extra formats
+dahlia/psd.py           Photoshop PSD / PSB reader
+dahlia/xcf.py           GIMP XCF reader
+dahlia/previews.py      the picture saved inside Krita, Affinity, Sketch… files
+dahlia/office.py        CorelDRAW, Visio, EMF… through LibreOffice
 dahlia/jpegtools.py     lossless JPEG rotation
 dahlia/trash.py         undo for Move to Trash
 dahlia/settings.py      settings, stars and recent images
@@ -310,5 +322,5 @@ dahlia/style.css        the look
 gnome-extension/        the top-bar extension (GNOME 45–48)
 data/                   icons and the desktop entry
 screens/                README screenshots
-tools/                  developer tools
+tools/                  developer tools (format_writers.py makes test files)
 ```

@@ -19,6 +19,7 @@ DATA_HOME="${XDG_DATA_HOME:-$HOME/.local/share}"
 PREFIX="$DATA_HOME/dahlia"
 BIN="$HOME/.local/bin"
 APPS="$DATA_HOME/applications"
+MIME="$DATA_HOME/mime"
 ICONS="$DATA_HOME/icons/hicolor"
 EXT_DIR="$DATA_HOME/gnome-shell/extensions/$EXT_UUID"
 # The ID of the copy that is installed now (it differs after a rebrand).
@@ -36,6 +37,7 @@ for arg in "$@"; do
 done
 
 refresh() {
+  update-mime-database "$MIME" 2>/dev/null || true
   update-desktop-database -q "$APPS" 2>/dev/null || true
   gtk-update-icon-cache -q -t -f "$ICONS" 2>/dev/null || true
 }
@@ -66,7 +68,7 @@ EOF
 
 if [[ -n "$uninstall" ]]; then
   rm -rf "$PREFIX" "$EXT_DIR"
-  rm -f "$BIN/dahlia"
+  rm -f "$BIN/dahlia" "$MIME/packages/dahlia.xml"
   remove_entry "$OLD_ID"
   remove_entry "$APP_ID"
   set_topbar_enabled ""
@@ -111,9 +113,41 @@ for dir in "$SRC"/data/icons/hicolor/*/apps; do
   mkdir -p "$ICONS/$size/apps"
   cp "$dir"/"$APP_ID"* "$ICONS/$size/apps/"
 done
+# file types Ubuntu doesn't know yet (Affinity, Clip Studio, InDesign, Sketch …)
+mkdir -p "$MIME/packages"
+cp "$SRC/data/dahlia-mime.xml" "$MIME/packages/dahlia.xml"
+# Design files (XCF, CorelDRAW, EMF …) that another app already opens keep
+# opening in it: note those apps before Dahlia's entry lists new types.
+keep_defaults="$(mktemp)"
+python3 - "$APPS/$APP_ID.desktop" "$SRC/data/$APP_ID.desktop" "$APP_ID" "$SRC" > "$keep_defaults" <<'PY'
+import sys
+from gi.repository import Gio, GLib
+installed, source, app_id, src = sys.argv[1:]
+sys.path.insert(0, src)
+from dahlia import DEFAULT_VIEWER_MIMES
+
+def mimes(path):
+    kf = GLib.KeyFile()
+    try:
+        kf.load_from_file(path, GLib.KeyFileFlags.NONE)
+        return set(kf.get_string_list("Desktop Entry", "MimeType"))
+    except GLib.Error:
+        return set()
+
+for mime in sorted(mimes(source) - mimes(installed) - set(DEFAULT_VIEWER_MIMES)):
+    app = Gio.AppInfo.get_default_for_type(mime, False)
+    if app is not None and app.get_id() != f"{app_id}.desktop":
+        print(mime, app.get_id())
+PY
 # every Exec line (the app and its New Window / Open / Settings actions)
 sed "s|^Exec=dahlia|Exec=$BIN/dahlia|" "$SRC/data/$APP_ID.desktop" > "$APPS/$APP_ID.desktop"
 refresh
+while read -r mime app; do
+  if [[ "$(xdg-mime query default "$mime" 2>/dev/null)" == "$APP_ID.desktop" ]]; then
+    xdg-mime default "$app" "$mime"
+  fi
+done < "$keep_defaults"
+rm -f "$keep_defaults"
 
 if [[ -n "$make_default" || -n "$was_default" ]]; then
   # everyday photo and web formats only: design files and camera RAW keep their own apps
@@ -141,3 +175,7 @@ fi
 
 echo "$APP_NAME installed. Find it in Activities, or run: dahlia <image>   (dahlia --help for more)"
 case ":$PATH:" in *":$BIN:"*) ;; *) echo "Note: $BIN is not on your PATH yet (log out and in once).";; esac
+# A copy started before this install keeps running the old code until it quits.
+if pgrep -u "$(id -u)" -f "$PREFIX/bin/dahlia|$BIN/dahlia" >/dev/null 2>&1; then
+  echo "Note: $APP_NAME is running from before this install. Quit it (Ctrl+Q) and open it again to get the update."
+fi

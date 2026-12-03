@@ -7,8 +7,14 @@ else comes through here, using what is already on an Ubuntu system:
   camera RAW (DNG, CR2, CR3, NEF, ARW, …)  the full-size preview the camera stores in the file
   Illustrator AI, PDF                        Poppler's pdftoppm (first page)
   EPS, PostScript (and old AI)               Ghostscript
-  Photoshop PSD, QOI, DDS, JPEG 2000, PCX,
-  SGI, Sun, XPM, FLI/FLC animation, APNG …   Pillow
+  Photoshop PSD / PSB (any depth or mode)    psd.py
+  GIMP XCF                                   xcf.py
+  Krita, OpenRaster, Sketch, Figma, XD,
+  Procreate, Affinity, Clip Studio, InDesign,
+  Paint.NET                                  previews.py (the picture saved in the file)
+  CorelDRAW, Visio, Publisher, EMF, PICT …   office.py (LibreOffice, when installed)
+  QOI, DDS, JPEG 2000, PCX, SGI, Sun, XPM,
+  FLI/FLC animation, APNG …                  Pillow
   JPEG XL, OpenEXR, Radiance HDR, AVIF …     ffmpeg
 
 Each decoder returns (pixbuf_or_animation, description) or raises DecodeError.
@@ -31,6 +37,13 @@ try:
 except Exception:  # pragma: no cover - Pillow is optional
     Image = None
 
+from . import office  # noqa: E402
+
+if Image is not None:
+    from . import previews, psd, xcf  # noqa: E402
+else:  # pragma: no cover
+    previews = psd = xcf = None
+
 FFMPEG = shutil.which("ffmpeg")
 PDFTOPPM = shutil.which("pdftoppm")
 GHOSTSCRIPT = shutil.which("gs")
@@ -41,7 +54,7 @@ RAW_EXTENSIONS = {
 }
 DOCUMENT_EXTENSIONS = {"ai", "pdf", "eps", "epsf", "epsi", "ps"}
 # Opened when asked for, but not stepped through with ← →: in a folder they are documents.
-NOT_IN_FOLDER_VIEW = {"pdf", "ps"}
+NOT_IN_FOLDER_VIEW = {"pdf", "ps", "pub", "pmd", "p65", "odg", "fodg", "otg"}
 FFMPEG_EXTENSIONS = {"jxl", "exr", "hdr", "avif", "pfm"}
 # Pillow reads these too, but ffmpeg is much faster (DDS: 0.1 s instead of 1.5 s)
 PREFER_FFMPEG = {"dds"}
@@ -65,6 +78,10 @@ def pillow_extensions():
 def extra_extensions():
     """Extensions these decoders add to what GdkPixbuf reads."""
     exts = set(RAW_EXTENSIONS) | pillow_extensions()
+    if Image is not None:
+        exts |= psd.EXTENSIONS | xcf.EXTENSIONS | previews.EXTENSIONS
+    if PDFTOPPM:
+        exts |= office.EXTENSIONS
     if PDFTOPPM or GHOSTSCRIPT:
         exts |= {"ai", "pdf"} if PDFTOPPM else {"ai"}
     if GHOSTSCRIPT:
@@ -72,6 +89,45 @@ def extra_extensions():
     if FFMPEG:
         exts |= FFMPEG_EXTENSIONS
     return exts
+
+
+def file_ext(path):
+    """The extension that says what PATH is: "psd", or "xcf.gz" for a
+    compressed GIMP file."""
+    low = os.path.basename(path).lower()
+    for double in ("xcf.gz", "xcf.bz2", "xcf.xz"):
+        if low.endswith("." + double):
+            return double
+    return os.path.splitext(low)[1].lstrip(".")
+
+
+def own_decoder(path, edge):
+    """For formats read by Dahlia's own readers (or LibreOffice): (name,
+    decode, scalable), where decode() gives (pixbuf, description). None for
+    everything else."""
+    ext = file_ext(path)
+    if Image is not None and ext in psd.EXTENSIONS:
+        return "Dahlia's Photoshop reader", lambda: _own(psd.read, psd.PSDError, path), False
+    if Image is not None and ext in xcf.EXTENSIONS:
+        return "Dahlia's GIMP reader", lambda: _own(xcf.read, xcf.XCFError, path), False
+    if Image is not None and ext in previews.EXTENSIONS:
+        return ("the picture saved in the file",
+                lambda: _own(lambda p: previews.read(p, ext), previews.PreviewError, path), False)
+    if ext in office.FORMATS:
+        return "LibreOffice", lambda: decode_office(path, edge), True
+    return None
+
+
+def _own(read, error, path):
+    try:
+        im, desc = read(path)
+    except (error, OSError, ValueError, EOFError) as e:
+        raise DecodeError(str(e) or "Couldn't read this file.") from e
+    except MemoryError as e:
+        raise DecodeError("This image is too large to show.") from e
+    if im.mode == "RGBA" and im.getextrema()[3] == (255, 255):
+        im = im.convert("RGB")                       # fully opaque: half the memory
+    return _pil_to_pixbuf(im), desc
 
 
 # ------------------------------------------------------------------ helpers
@@ -199,6 +255,30 @@ def _eps_size(path):
     return None
 
 
+def _first_page(pdf, edge, out):
+    """Page 1 of a PDF, its long side EDGE pixels, via Poppler."""
+    cmd = [PDFTOPPM, "-png", "-f", "1", "-l", "1", "-singlefile",
+           "-scale-to", str(edge), "-aa", "yes", "-aaVector", "yes", pdf, out]
+    done = subprocess.run(cmd, capture_output=True, timeout=TIMEOUT)
+    if done.returncode != 0 or not os.path.exists(out + ".png"):
+        raise DecodeError(done.stderr.decode(errors="replace").strip()[:200]
+                          or "Couldn't render this file.")
+    return GdkPixbuf.Pixbuf.new_from_file(out + ".png")
+
+
+def decode_office(path, edge):
+    """CorelDRAW, Visio, EMF … through LibreOffice, then Poppler."""
+    if not PDFTOPPM:
+        raise DecodeError("Showing this file needs Poppler (sudo apt install poppler-utils).")
+    try:
+        pdf = office.to_pdf(path)
+    except office.OfficeError as e:
+        raise DecodeError(str(e)) from e
+    with tempfile.TemporaryDirectory(prefix="dahlia-") as tmp:
+        pb = _first_page(pdf, edge, os.path.join(tmp, "page"))
+    return pb, f"{office.describe(file_ext(path))} — drawn by LibreOffice"
+
+
 def decode_document(path, edge):
     """First page of an Illustrator / PDF file, or an EPS / PostScript file,
     rendered so its long side is about EDGE pixels."""
@@ -206,16 +286,13 @@ def decode_document(path, edge):
     with tempfile.TemporaryDirectory(prefix="dahlia-") as tmp:
         out = os.path.join(tmp, "page")
         if ext in ("ai", "pdf") and PDFTOPPM:
-            cmd = [PDFTOPPM, "-png", "-f", "1", "-l", "1", "-singlefile",
-                   "-scale-to", str(edge), "-aa", "yes", "-aaVector", "yes", path, out]
-            done = subprocess.run(cmd, capture_output=True, timeout=TIMEOUT)
-            if done.returncode == 0 and os.path.exists(out + ".png"):
-                pb = GdkPixbuf.Pixbuf.new_from_file(out + ".png")
+            try:
+                pb = _first_page(path, edge, out)
                 kind = "Adobe Illustrator" if ext == "ai" else "PDF"
                 return pb, f"{kind} — first page"
-            if ext == "pdf" or not GHOSTSCRIPT:
-                raise DecodeError(done.stderr.decode(errors="replace").strip()[:200]
-                                  or "Couldn't render this file.")
+            except DecodeError:
+                if ext == "pdf" or not GHOSTSCRIPT:
+                    raise
         if not GHOSTSCRIPT:
             raise DecodeError("Showing this file needs Ghostscript (sudo apt install ghostscript).")
         size = _eps_size(path)
@@ -256,8 +333,8 @@ def decode_pillow(path, animate=True):
             frames = getattr(im, "n_frames", 1)
             if animate and frames > 1 and im.format in ("PNG", "FLI", "WEBP", "GIF", "DCX"):
                 return _pillow_animation(im), f"{desc} — animated"
-            if frames > 1:
-                im.seek(0)        # (PSD counts layers as frames: flat files have none)
+            if frames > 1 and im.format != "PSD":    # (PSD's "frames" are its layers)
+                im.seek(0)
             try:
                 im = ImageOps.exif_transpose(im)
             except Exception:
