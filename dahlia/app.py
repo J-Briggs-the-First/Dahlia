@@ -12,7 +12,7 @@ from gi.repository import Gdk, Gio, GLib, Gtk  # noqa: E402
 
 from . import APP_ID, APP_NAME, DATA_DIR, PACKAGE_DIR, VERSION  # noqa: E402
 from .dialogs import SettingsWindow, about_dialog  # noqa: E402
-from .settings import PinnedImages, RecentImages, Settings  # noqa: E402
+from .settings import OpenImages, PinnedImages, RecentImages, Settings  # noqa: E402
 from .window import DahliaWindow, save_widget_png  # noqa: E402
 
 # (label, action, accel shown in the menu).  Keys that the window handles
@@ -132,6 +132,7 @@ class DahliaApp(Gtk.Application):
         self.settings = Settings()
         self.recent = RecentImages()
         self.pins = PinnedImages()
+        self.open_images = OpenImages()
         self.settings_window = None
         self.set_option_context_parameter_string("[FILE or FOLDER…]")
         self.set_option_context_summary(
@@ -233,7 +234,19 @@ class DahliaApp(Gtk.Application):
     def _on_close(self, win):
         if win in self.windows:
             self.windows.remove(win)
+        GLib.idle_add(lambda: self.publish_open() and False)
         return False
+
+    def publish_open(self):
+        """Tell the top-bar menu which images are open (and which one is in front)."""
+        front = self.window
+        active = front.current_path if front is not None else None
+        paths = [w.current_path for w in self.windows if w.current_path]
+        self.open_images.publish(active, paths)
+
+    def do_shutdown(self):
+        self.open_images.clear()
+        Gtk.Application.do_shutdown(self)
 
     def do_activate(self):
         """Started without a command line (e.g. over D-Bus)."""

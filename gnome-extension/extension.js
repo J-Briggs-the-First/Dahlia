@@ -1,9 +1,11 @@
 // @APP_NAME@ in the GNOME top bar.
 //
 // A monochrome dahlia second from the left (straight after Activities). Its
-// menu has Open Image…, New Window and @APP_NAME@ Settings, then your starred
-// and most-viewed images. It reads the same small JSON
-// files the viewer keeps in ~/.local/state/dahlia, fresh each time it opens.
+// menu shows the image open in @APP_NAME@ (if any), then Open Image…, New
+// Window and Settings, then your starred and most-viewed images. Starred
+// images that are open have a solid gold star; the others a gold outline.
+// It reads the small JSON files the viewer keeps in ~/.local/state/dahlia,
+// fresh each time it opens.
 
 import GLib from 'gi://GLib';
 import Gio from 'gi://Gio';
@@ -51,6 +53,18 @@ export function mostViewed(skip = new Set()) {
         .sort((a, b) => ((b[1].count ?? 0) - (a[1].count ?? 0)) || ((b[1].last ?? 0) - (a[1].last ?? 0)))
         .map(([path]) => path)
         .filter(isFile);
+}
+
+// What the viewer has open: {active, open: Set}. Empty if it isn't running
+// (the pid in the file must still be alive, so a crash leaves nothing stale).
+export function openImages() {
+    const data = readJson('open.json');
+    const alive = Number.isInteger(data.pid) &&
+        GLib.file_test(`/proc/${data.pid}`, GLib.FileTest.EXISTS);
+    if (!alive)
+        return {active: null, open: new Set()};
+    const active = typeof data.active === 'string' && isFile(data.active) ? data.active : null;
+    return {active, open: new Set(Array.isArray(data.open) ? data.open : [])};
 }
 
 function shortName(path) {
@@ -107,8 +121,10 @@ class DahliaIndicator extends PanelMenu.Button {
         }
     }
 
+    // ICON: an icon name, or a function giving one for each path
     _imageItem(path, icon, styleClass) {
-        const item = new PopupMenu.PopupImageMenuItem(shortName(path), icon);
+        const name = typeof icon === 'function' ? icon(path) : icon;
+        const item = new PopupMenu.PopupImageMenuItem(shortName(path), name);
         if (styleClass)
             item.add_style_class_name(styleClass);
         item.connect('activate', () => this._openImages([path]));
@@ -138,10 +154,24 @@ class DahliaIndicator extends PanelMenu.Button {
     _rebuild() {
         this.menu.removeAll();
 
+        const pinned = pinnedImages();
+        const starred = new Set(pinned);
+        const {active, open} = openImages();
+
+        // The image open in the viewer right now: click to bring it forward.
+        if (active) {
+            const current = this._imageItem(active,
+                starred.has(active) ? 'starred-symbolic' : 'image-x-generic-symbolic',
+                starred.has(active) ? 'dahlia-pinned' : null);
+            current.add_style_class_name('dahlia-current');
+            this.menu.addMenuItem(current);
+        }
+        this.menu.addMenuItem(new PopupMenu.PopupSeparatorMenuItem(APP_NAME));
+
         const actions = [
             ['Open Image…', 'document-open-symbolic', 'open', '--open-dialog'],
             ['New Window', 'window-new-symbolic', 'new-window', '--new-window'],
-            [`${APP_NAME} Settings`, 'emblem-system-symbolic', 'settings', '--settings'],
+            ['Settings', 'emblem-system-symbolic', 'settings', '--settings'],
         ];
         for (const [text, icon, action, flag] of actions) {
             const item = new PopupMenu.PopupImageMenuItem(text, icon);
@@ -149,18 +179,14 @@ class DahliaIndicator extends PanelMenu.Button {
             this.menu.addMenuItem(item);
         }
 
-        const pinned = pinnedImages();
         if (pinned.length === 0) {
             this.menu.addMenuItem(new PopupMenu.PopupSeparatorMenuItem('Starred'));
             this._addHint(`Press S in ${APP_NAME} to star an image`);
         } else {
+            // solid gold star: open in the viewer now; gold outline: not open
             this._addImageSection('Starred', pinned.slice(0, MAX_STARRED),
-                'starred-symbolic', 'dahlia-pinned', 'More starred');
-            const play = new PopupMenu.PopupImageMenuItem('Slideshow of starred',
-                'media-playback-start-symbolic');
-            play.connect('activate', () => this._runAction('starred-slideshow',
-                ['--starred', '--slideshow', '--fullscreen']));
-            this.menu.addMenuItem(play);
+                path => (open.has(path) ? 'starred-symbolic' : 'non-starred-symbolic'),
+                'dahlia-pinned', 'More');
         }
 
         const recent = mostViewed(new Set(pinned)).slice(0, MAX_RECENT);

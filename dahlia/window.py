@@ -85,6 +85,7 @@ class DahliaWindow(Gtk.ApplicationWindow):
         # Starts maximised; the maximise / restore button works as usual.
         self.connect("notify::fullscreened", self._on_fullscreen_changed)
         self.connect("notify::maximized", lambda *_: self._write_state())
+        self.connect("notify::is-active", lambda *_: self.is_active() and self._publish_open())
         self.maximize()
 
     # ================================================================ layout
@@ -628,6 +629,7 @@ class DahliaWindow(Gtk.ApplicationWindow):
             self.canvas.set_pixbuf(image.pixbuf)
         self._update_ui()
         self._write_state()
+        self._publish_open()
         self._preload()
         if self._slideshow_source:
             self._restart_slideshow()
@@ -1153,6 +1155,11 @@ class DahliaWindow(Gtk.ApplicationWindow):
             self.show_toast("Path copied")
 
     # ========================================================= dev helpers
+
+    def _publish_open(self):
+        app = self.get_application()
+        if app is not None and hasattr(app, "publish_open"):
+            app.publish_open()
 
     def _write_state(self):
         """Used by tools/devkit.py to check behaviour in automated tests."""

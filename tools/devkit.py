@@ -715,6 +715,11 @@ def cmd_topbar(args):
     with open(os.path.join(state, "recent.json"), "w") as fh:
         json.dump({"images": {os.path.join(gallery, n): {"count": 20 - i, "last": now}
                               for i, n in enumerate(names[8:])}}, fh)
+    # As if Dahlia had the first two starred images open (this process stands
+    # in for it, so the menu's "is Dahlia running?" check passes).
+    with open(os.path.join(state, "open.json"), "w") as fh:
+        json.dump({"pid": os.getpid(), "active": os.path.join(gallery, names[0]),
+                   "open": [os.path.join(gallery, n) for n in names[:2]]}, fh)
     env = {"PATH": os.environ.get("PATH", ""), "HOME": home, "XDG_RUNTIME_DIR": runtime,
            "DISPLAY": os.environ.get("DISPLAY", ":0"), "LANG": os.environ.get("LANG", "C.UTF-8")}
     if shot is None:
@@ -881,6 +886,26 @@ def cmd_test(_args):
         h.key("Home")
         s = h.wait_for(lambda s: s["index"] == 0, what="Home")
         check("Home → first image", True)
+
+        # The top-bar menu learns what is open from open.json.
+        def open_json():
+            try:
+                with open(os.path.join(h.state_home, "dahlia", "open.json")) as fh:
+                    return json.load(fh)
+            except (OSError, ValueError):
+                return {}
+        h.key("Right")
+        s = h.wait_for(lambda s: s["index"] == 1 and s["loaded"] == s["path"], 5, "Right")
+        for _ in range(20):
+            data = open_json()
+            if data.get("active") == s["path"]:
+                break
+            time.sleep(0.1)
+        check("the open image is shared with the top-bar menu (open.json, with the app's pid)",
+              data.get("active") == s["path"] and s["path"] in data.get("open", [])
+              and data.get("pid") == h.app.pid, str(data))
+        h.key("Home")
+        h.wait_for(lambda s: s["index"] == 0, 5, "Home")
 
         t0 = time.time()
         for _ in range(5):

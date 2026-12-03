@@ -1,6 +1,11 @@
-/* Starred images get a gold star, like the one in the viewer. */
+/* Starred images get a gold star, like the one in the viewer:
+   solid when the image is open in Dahlia, an outline when it isn't. */
 .dahlia-pinned .popup-menu-icon {
   color: #f0af2f;
+}
+/* The image open in Dahlia right now, at the top of the menu. */
+.dahlia-current {
+  font-weight: bold;
 }
 .dahlia-hint {
   font-style: italic;

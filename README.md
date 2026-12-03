@@ -79,8 +79,8 @@ arrow keys and **Enter**, or click a thumbnail, to open one. **G** or **Esc** go
 ### Slideshows
 
 **F5** plays the folder. **View ▸ Slideshow of Starred** plays every starred image, wherever it
-is, fullscreen. You can also start it from the top-bar menu or the dock icon's right-click menu.
-Set the speed in Settings.
+is, fullscreen. You can also start it from the dock icon's right-click menu. Set the speed in
+Settings.
 
 ### Rotating and saving
 
@@ -128,11 +128,13 @@ in a window, opening it again brings that window to the front.
 
 `install.sh` adds a small dahlia to the top bar, just after Activities. Click it for:
 
-- **Open Image…**, **New Window** and **Dahlia Settings**
-- **Starred**: your starred images, and **Slideshow of starred**
+- **The image open in Dahlia**, at the top (click it to bring Dahlia to the front)
+- **Dahlia**: Open Image…, New Window and Settings
+- **Starred**: your starred images. A **solid gold star** means it's open in Dahlia right now;
+  a **gold outline** means it isn't.
 - **Most viewed**: the images you look at most
 
-The first three of each list are shown; the rest are under **More**.
+Each list shows its first three; the rest are under **More (n)**.
 
 ### Restart GNOME
 
@@ -267,7 +269,7 @@ bin/dahlia path/to/image.jpg
 |---|---|
 | `devkit.py doctor` | Check this machine has everything Dahlia needs |
 | `devkit.py run IMAGE` | Run Dahlia and restart it whenever you save a source file |
-| `devkit.py test` | 65 automated checks with real key presses, in an off-screen display |
+| `devkit.py test` | 66 automated checks with real key presses, in an off-screen display |
 | `devkit.py gallery` | Make `test-gallery/`: tricky test images (huge, tiny, rotated, broken…) |
 | `devkit.py formats` | One sample of every supported format (`--from PHOTO` to use your own) |
 | `devkit.py topbar` | Try the top-bar extension in a GNOME window, without logging out (`--shot FILE` saves a picture of its menu) |

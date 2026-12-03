@@ -37,6 +37,34 @@ def _save(path, data):
     os.replace(tmp, path)
 
 
+class OpenImages:
+    """Which images Dahlia has open right now, for the top-bar menu:
+    ~/.local/state/dahlia/open.json = {"pid", "active", "open": [paths]}.
+    The pid lets the menu ignore the file if Dahlia has quit or crashed."""
+
+    def __init__(self, path=None):
+        self.path = path or os.path.join(STATE_DIR, "open.json")
+        self._last = None
+
+    def publish(self, active, paths):
+        data = {"pid": os.getpid(), "active": active, "open": sorted(set(paths))}
+        if data == self._last:
+            return
+        self._last = data
+        try:
+            _save(self.path, data)
+        except OSError:
+            pass
+
+    def clear(self):
+        """On quit: remove the file, if it is still ours."""
+        try:
+            if _load(self.path).get("pid") == os.getpid():
+                os.remove(self.path)
+        except OSError:
+            pass
+
+
 class Settings:
     DEFAULTS = {
         "hide_after_seconds": 2,     # controls fade out after this much stillness
