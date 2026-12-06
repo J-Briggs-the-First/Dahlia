@@ -1,0 +1,11 @@
+{
+  "fluidity": 1,
+  "name": "Midnight Water",
+  "description": "A dark sea at night, rolling slowly, with ice-blue and copper glints.",
+  "preset": "water",
+  "loop": 24,
+  "scale": 1.5,
+  "intensity": 1.3,
+  "seed": 3,
+  "colors": ["#010409", "#0c2a3a", "#9fdcf2", "#e0894a"]
+}

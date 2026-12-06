@@ -31,6 +31,10 @@
     <comment>Adobe XD design</comment>
     <glob pattern="*.xd"/>
   </mime-type>
+  <mime-type type="application/x-dahlia-fluidity">
+    <comment>Dahlia Fluidity scene</comment>
+    <glob pattern="*.fluidity"/>
+  </mime-type>
   <mime-type type="application/x-procreate">
     <comment>Procreate artwork</comment>
     <glob pattern="*.procreate"/>

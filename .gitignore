@@ -3,3 +3,4 @@ test-gallery/
 !data/**/*.png
 __pycache__/
 test-formats/
+fluidity-shots/

@@ -183,3 +183,9 @@ window.dahlia-dialog .histogram {
 window.dahlia-dialog .error {
   color: #e66;
 }
+
+/* Settings ▸ Fluidity */
+window.dahlia-settings .fluidity-preview {
+  border-radius: 10px;
+  margin-top: 8px;
+}

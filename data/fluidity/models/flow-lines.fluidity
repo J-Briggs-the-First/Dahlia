@@ -1,0 +1,16 @@
+{
+  "fluidity": 1,
+  "name": "Flow Lines",
+  "description": "Fine ink streamlines of a slowly changing flow, black on white.",
+  "preset": "lines",
+  "loop": 40,
+  "scale": 1.6,
+  "intensity": 1.0,
+  "seed": 2,
+  "colors": [
+    "#fbfbfa",
+    "#121212",
+    "#000000",
+    "#000000"
+  ]
+}

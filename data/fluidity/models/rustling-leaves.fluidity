@@ -1,0 +1,16 @@
+{
+  "fluidity": 1,
+  "name": "Rustling Leaves",
+  "description": "Leaves stirring in the breeze, with sunlight through the gaps.",
+  "preset": "leaves",
+  "loop": 16,
+  "scale": 4.5,
+  "intensity": 1.0,
+  "seed": 6,
+  "colors": [
+    "#0e230f",
+    "#2c5b1b",
+    "#7bb43a",
+    "#fff2c2"
+  ]
+}

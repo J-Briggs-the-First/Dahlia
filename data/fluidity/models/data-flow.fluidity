@@ -1,0 +1,16 @@
+{
+  "fluidity": 1,
+  "name": "Data Flow",
+  "description": "Blue and gold streams of particles colliding and swirling.",
+  "preset": "particles",
+  "loop": 16,
+  "scale": 2.0,
+  "intensity": 1.0,
+  "seed": 8,
+  "colors": [
+    "#01040b",
+    "#071a33",
+    "#3fa9ff",
+    "#ffb43a"
+  ]
+}

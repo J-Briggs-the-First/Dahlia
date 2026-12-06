@@ -19,6 +19,8 @@ import * as PanelMenu from 'resource:///org/gnome/shell/ui/panelMenu.js';
 import * as PopupMenu from 'resource:///org/gnome/shell/ui/popupMenu.js';
 import {Extension} from 'resource:///org/gnome/shell/extensions/extension.js';
 
+import {Fluidity} from './fluidity.js';
+
 const APP_ID = '@APP_ID@';
 const APP_NAME = '@APP_NAME@';
 const STATE_DIR = GLib.build_filenamev([GLib.get_user_state_dir(), 'dahlia']);
@@ -27,11 +29,33 @@ const STATE_DIR = GLib.build_filenamev([GLib.get_user_state_dir(), 'dahlia']);
 // past the screen however many images are starred or viewed.
 const INLINE = 3;
 const MAX_STARRED = 100;
-const MAX_RECENT = 25;
+const MAX_RECENT = 100;          // and no more than Settings ▸ "How many to remember"
+const SETTINGS_FILE = GLib.build_filenamev([GLib.get_user_config_dir(), 'dahlia', 'settings.json']);
 
 function readJson(name) {
     try {
         const [ok, bytes] = GLib.file_get_contents(GLib.build_filenamev([STATE_DIR, name]));
+        return ok ? JSON.parse(new TextDecoder().decode(bytes)) : {};
+    } catch {
+        return {};
+    }
+}
+
+// Change one setting in Dahlia's settings file (Dahlia notices and follows).
+function writeSetting(key, value) {
+    const settings = readSettings();
+    settings[key] = value;
+    try {
+        GLib.mkdir_with_parents(GLib.path_get_dirname(SETTINGS_FILE), 0o755);
+        GLib.file_set_contents(SETTINGS_FILE, JSON.stringify(settings, null, 1));
+    } catch (e) {
+        Main.notifyError(APP_NAME, e.message);
+    }
+}
+
+export function readSettings() {
+    try {
+        const [ok, bytes] = GLib.file_get_contents(SETTINGS_FILE);
         return ok ? JSON.parse(new TextDecoder().decode(bytes)) : {};
     } catch {
         return {};
@@ -143,7 +167,8 @@ function shortName(path) {
 
 const DahliaIndicator = GObject.registerClass(
 class DahliaIndicator extends PanelMenu.Button {
-    _init(extension) {
+    _init(extension, fluidity) {
+        this._fluidity = fluidity;
         // 0.5: the menu opens centred under the icon, like GNOME's own top-bar menus
         super._init(0.5, APP_NAME, false);
         this.add_child(new St.Icon({
@@ -248,6 +273,22 @@ class DahliaIndicator extends PanelMenu.Button {
             this.menu.addMenuItem(item);
         }
 
+        // Fluidity: the desktop in motion
+        const fluid = new PopupMenu.PopupSwitchMenuItem('Fluidity',
+            readSettings().fluidity_enabled === true);
+        fluid.connect('toggled', (_item, on) => writeSetting('fluidity_enabled', on));
+        this.menu.addMenuItem(fluid);
+        const fluidSettings = new PopupMenu.PopupImageMenuItem('Fluidity Settings…',
+            'preferences-desktop-wallpaper-symbolic');
+        fluidSettings.connect('activate', () => this._runAction('fluidity', ['--fluidity-settings']));
+        this.menu.addMenuItem(fluidSettings);
+        if (this._fluidity?.error) {
+            const item = new PopupMenu.PopupMenuItem(`Fluidity: ${this._fluidity.error}`,
+                {reactive: false});
+            item.add_style_class_name('dahlia-hint');
+            this.menu.addMenuItem(item);
+        }
+
         if (pinned.length === 0) {
             this.menu.addMenuItem(new PopupMenu.PopupSeparatorMenuItem('Starred'));
             this._addHint(`Press S in ${APP_NAME} to star an image`);
@@ -258,7 +299,9 @@ class DahliaIndicator extends PanelMenu.Button {
                 'dahlia-pinned', 'More');
         }
 
-        const recent = mostViewed(starred).slice(0, MAX_RECENT);
+        const limit = readSettings().recent_limit;
+        const recent = mostViewed(starred).slice(0, Math.min(MAX_RECENT,
+            Number.isInteger(limit) ? limit : MAX_RECENT));
         if (recent.length > 0) {
             this._addImageSection('Most viewed', recent, 'image-x-generic-symbolic', null,
                 'More');
@@ -268,7 +311,9 @@ class DahliaIndicator extends PanelMenu.Button {
 
 export default class DahliaExtension extends Extension {
     enable() {
-        this._indicator = new DahliaIndicator(this);
+        this._fluidity = new Fluidity(this.path, readSettings);
+        this._fluidity.enable();
+        this._indicator = new DahliaIndicator(this, this._fluidity);
         // Second from the left: index 1 in the left box, straight after Activities.
         Main.panel.addToStatusArea(this.uuid, this._indicator, 1, 'left');
     }
@@ -276,5 +321,7 @@ export default class DahliaExtension extends Extension {
     disable() {
         this._indicator?.destroy();
         this._indicator = null;
+        this._fluidity?.disable();
+        this._fluidity = null;
     }
 }

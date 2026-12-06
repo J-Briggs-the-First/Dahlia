@@ -1,0 +1,16 @@
+{
+  "fluidity": 1,
+  "name": "Summer Rain",
+  "description": "Rain falling past a soft green canopy of leaves.",
+  "preset": "rain",
+  "loop": 12,
+  "scale": 2.0,
+  "intensity": 1.0,
+  "seed": 4,
+  "colors": [
+    "#0a1a0c",
+    "#2d5a1d",
+    "#93c63f",
+    "#dfeae6"
+  ]
+}

@@ -85,6 +85,7 @@ OPTIONS = [
     ("slideshow", "s", "Start a slideshow of the folder"),
     ("open-dialog", "o", "Show the Open dialog"),
     ("settings", "", "Show Settings"),
+    ("fluidity-settings", "", "Show Settings ▸ Fluidity (the desktop in motion)"),
     ("starred", "", "Open your starred images (add -s -f for a fullscreen slideshow)"),
     ("pin", "p", "Pin FILEs as Important (doesn't open them)"),
     ("unpin", "u", "Unpin FILEs"),
@@ -131,7 +132,11 @@ class DahliaApp(Gtk.Application):
         super().__init__(application_id=app_id, flags=flags)
         self.windows = []
         self.settings = Settings()
+        self.settings.watch()
         self.recent = RecentImages()
+        self.recent.set_limit(self.settings["recent_limit"])
+        self.settings.connect(lambda key: key == "recent_limit"
+                              and self.recent.set_limit(self.settings[key]))
         self.pins = PinnedImages()
         self.open_images = OpenImages()
         self.settings_window = None
@@ -165,6 +170,7 @@ class DahliaApp(Gtk.Application):
 
         for name, fn in (("about", self._about), ("shortcuts", self._shortcuts),
                          ("settings", self._settings), ("quit", self._quit),
+                         ("fluidity", lambda: self._settings("fluidity")),
                          ("new-window", self._new_window_from_active),
                          ("starred-slideshow", self._starred_slideshow)):
             action = Gio.SimpleAction.new(name, None)
@@ -306,12 +312,12 @@ class DahliaApp(Gtk.Application):
                 GLib.idle_add(lambda: win.start_slideshow() and False)
             return 0
 
-        if opts.contains("settings"):
+        if opts.contains("settings") or opts.contains("fluidity-settings"):
             win = self.window or self.new_window()
             win.present()
             if not win.files:
                 win.canvas.show_message("Open an image with Ctrl+O, or drop one here")
-            self._settings()
+            self._settings("fluidity" if opts.contains("fluidity-settings") else "viewing")
             return 0
 
         new = opts.contains("new-window")
@@ -349,6 +355,12 @@ class DahliaApp(Gtk.Application):
 
     def _about(self):
         self._settings("about")
+
+    def open_fluidity_model(self, path):
+        """A .fluidity file was opened: add it to your models and show it."""
+        self._settings("fluidity")
+        if self.settings_window is not None:
+            self.settings_window.add_model(path)
 
     def _shortcuts(self):
         self._settings("shortcuts")

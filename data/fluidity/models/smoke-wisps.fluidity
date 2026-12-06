@@ -1,0 +1,16 @@
+{
+  "fluidity": 1,
+  "name": "Smoke",
+  "description": "Wisps of smoke curling up through still air.",
+  "preset": "smoke",
+  "loop": 24,
+  "scale": 2.4,
+  "intensity": 1.0,
+  "seed": 5,
+  "colors": [
+    "#040506",
+    "#191c21",
+    "#6d727b",
+    "#e7e9ec"
+  ]
+}

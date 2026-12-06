@@ -10,6 +10,7 @@
   devkit.py rebrand …           new name, app ID, icon or icon colour in one step (see: rebrand --help)
   devkit.py screens IMAGE…      README screenshots: screens/1.jpg, 2.jpg … (1 shows the controls)
   devkit.py formats [DIR] [--from IMAGE]   one sample of every format Dahlia opens (PSD, AI, RAW, JXL…)
+  devkit.py fluidity [MODEL]    run Fluidity in an off-screen GNOME Shell: frames, errors, CPU use
   devkit.py topbar [--shot PNG] try the top-bar extension in a GNOME Shell window, without logging out
                                 (--shot: off-screen, click the dahlia, save the open menu)
 """
@@ -283,10 +284,11 @@ _HEADLESS_IDS = __import__("itertools").count()
 class Headless:
     """Dahlia inside a private Xvfb display and D-Bus session."""
 
-    def __init__(self, image, size=(1600, 900), settings=None, wm=False):
+    def __init__(self, image, size=(1600, 900), settings=None, wm=False, gl=False):
         """WM: run GNOME Shell as the window manager (as on an X11 desktop),
         for behaviour that needs one: focus, menus and submenus."""
         self.wm = wm and shutil.which("gnome-shell") and shutil.which("dbus-run-session")
+        self.gl = gl                      # GTK's OpenGL renderer (Fluidity previews)
         self.shell = None
         self.tmp = tempfile.mkdtemp(prefix="dahlia-dev-")
         self.state_file = os.path.join(self.tmp, "state.json")
@@ -317,7 +319,8 @@ class Headless:
                         DAHLIA_APP_ID_SUFFIX=f".Test{os.getpid()}x{next(_HEADLESS_IDS)}",
                         DAHLIA_STATE_FILE=self.state_file,
                         DAHLIA_SCREENSHOT=self.shot_file, NO_AT_BRIDGE="1",
-                        GSK_RENDERER="cairo", GDK_DEBUG="no-portals", GTK_A11Y="none",
+                        GSK_RENDERER="ngl" if self.gl else "cairo", GDK_DEBUG="no-portals",
+                        GTK_A11Y="none",
                         XDG_CONFIG_HOME=self.config_home, XDG_STATE_HOME=self.state_home,
                         XDG_DATA_HOME=os.path.join(self.tmp, "data"))   # a private Trash too
         self.env.pop("WAYLAND_DISPLAY", None)
@@ -481,7 +484,7 @@ class Headless:
         for old in glob.glob(self.shot_file[:-4] + "*.png"):
             os.remove(old)
         os.kill(self.app.pid, signal.SIGUSR1)
-        for _ in range(50):
+        for _ in range(150):                 # up to 15 s: a busy machine can be slow
             if os.path.exists(self.shot_file):
                 time.sleep(0.1)
                 shutil.copyfile(self.shot_file, dest)
@@ -900,6 +903,133 @@ kill $pid
         shutil.rmtree(runtime, ignore_errors=True)
 
 
+# ------------------------------------------------------------------- fluidity
+
+def _xwd_png(xwd, png, crop=None):
+    from PIL import Image
+    with open(xwd, "rb") as fh:
+        raw = fh.read()
+    hd = struct.unpack(">25I", raw[:100])
+    w, h, bpl, ncolors = hd[4], hd[5], hd[12], hd[19]
+    off = hd[0] + ncolors * 12
+    im = Image.frombuffer("RGBX", (w, h), raw[off:off + bpl * h], "raw", "BGRX", bpl, 1).convert("RGB")
+    if crop:
+        im = im.crop(crop)
+    im.save(png)
+    return im
+
+
+def fluidity_in_shell(out_dir, model="midnight-water", fps=30, detail="standard", seconds=6,
+                      extra=None):
+    """Run a nested GNOME Shell off-screen with Fluidity on, in a throwaway
+    home. Returns a dict: state, errors, cpu (percent of one core, with
+    Fluidity on and off), and two frames a second apart (PNG paths)."""
+    os.makedirs(out_dir, exist_ok=True)
+    home = tempfile.mkdtemp(prefix="dahlia-fluidity-")
+    runtime = tempfile.mkdtemp(prefix="dfl-", dir="/tmp")
+    os.chmod(runtime, 0o700)
+    config = os.path.join(home, ".config", "dahlia")
+    os.makedirs(config)
+    settings = {"fluidity_enabled": True, "fluidity_model": model, "fluidity_fps": fps,
+                "fluidity_detail": detail}
+    settings.update(extra or {})
+    with open(os.path.join(config, "settings.json"), "w") as fh:
+        json.dump(settings, fh)
+    display = f":{150 + os.getpid() % 50}"
+    xvfb = subprocess.Popen(["Xvfb", display, "-screen", "0", "1600x900x24", "-nolisten", "tcp"],
+                            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    time.sleep(1)
+    env = {"PATH": os.environ.get("PATH", ""), "HOME": home, "XDG_RUNTIME_DIR": runtime,
+           "DISPLAY": display, "LANG": os.environ.get("LANG", "C.UTF-8")}
+    uuid = read_const("EXTENSION_UUID")
+    script = f"""
+cd "{ROOT}" && ./install.sh >/dev/null 2>&1
+gnome-shell --nested --wayland --no-x11 > "{home}/shell.log" 2>&1 &
+pid=$!
+for i in $(seq 1 60); do gdbus introspect --session --dest org.gnome.Shell \
+    --object-path /org/gnome/Shell >/dev/null 2>&1 && break; sleep 0.5; done
+sleep 3
+gnome-extensions info {uuid} > "{home}/info.txt" 2>&1
+w=$(xdotool search --onlyvisible --name gnome-shell | tail -1)
+xdotool windowfocus --sync "$w"; xdotool mousemove --window "$w" 600 400
+xdotool key Escape; sleep 2                     # leave the overview it starts in
+cpu() {{ awk '{{print $14+$15}}' /proc/$pid/stat; }}
+a=$(cpu); sleep {seconds}; b=$(cpu)
+echo "on $a $b" > "{home}/cpu.txt"
+xwd -root -silent > "{home}/a.xwd"; sleep 1; xwd -root -silent > "{home}/b.xwd"
+# a maximised window over the whole desktop: Fluidity should stand still
+WAYLAND_DISPLAY=$(basename $(ls -d "$XDG_RUNTIME_DIR"/wayland-? | head -1)) GDK_BACKEND=wayland \
+    DAHLIA_APP_ID_SUFFIX=.FluidityTest "$HOME/.local/bin/dahlia" "{ROOT}/screens/1.jpg" \
+    > "{home}/dahlia.log" 2>&1 &
+viewer=$!
+sleep 5; a=$(cpu); sleep {seconds}; b=$(cpu)
+echo "covered $a $b" >> "{home}/cpu.txt"
+kill $viewer; sleep 2
+python3 -c "import json,sys; p='{config}/settings.json'; d=json.load(open(p)); d['fluidity_enabled']=False; json.dump(d,open(p,'w'))"
+sleep 2; a=$(cpu); sleep {seconds}; b=$(cpu)
+echo "off $a $b" >> "{home}/cpu.txt"
+xwd -root -silent > "{home}/c.xwd"
+kill $pid
+"""
+    result = {}
+    try:
+        subprocess.run(["dbus-run-session", "--", "bash", "-c", script], env=env, timeout=180,
+                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        hz = os.sysconf("SC_CLK_TCK")
+        cpu = {}
+        with open(os.path.join(home, "cpu.txt")) as fh:
+            for line in fh:
+                kind, a, b = line.split()
+                cpu[kind] = round((int(b) - int(a)) / hz / seconds * 100, 1)
+        result["cpu"] = cpu
+        frames = []
+        for name in ("a", "b", "c"):
+            png = os.path.join(out_dir, f"{model}-{name}.png")
+            _xwd_png(os.path.join(home, f"{name}.xwd"), png)
+            frames.append(png)
+        result["frames"] = frames
+        with open(os.path.join(home, "info.txt")) as fh:
+            result["state"] = next((ln.split(":", 1)[1].strip() for ln in fh if "State:" in ln),
+                                   "unknown")
+        with open(os.path.join(home, "shell.log"), errors="replace") as fh:
+            result["errors"] = [ln.rstrip() for ln in fh
+                                if "JS ERROR" in ln or "Fluidity" in ln or "GLSL" in ln
+                                or "shader" in ln.lower() or "dahlia" in ln.lower()]
+        return result
+    finally:
+        xvfb.terminate()
+        for line in open("/proc/mounts").read().splitlines():
+            target = line.split()[1]
+            if target.startswith(runtime):
+                subprocess.run(["fusermount", "-u", target], capture_output=True)
+        shutil.rmtree(home, ignore_errors=True)
+        shutil.rmtree(runtime, ignore_errors=True)
+
+
+def cmd_fluidity(args):
+    """devkit.py fluidity [MODEL] [--fps N] [--light]: run Fluidity in an
+    off-screen GNOME Shell; save two frames, report errors and CPU use."""
+    from PIL import ImageChops, ImageStat
+    fps = int(args[args.index("--fps") + 1]) if "--fps" in args else 30
+    detail = "light" if "--light" in args else "standard"
+    names = [a for i, a in enumerate(args) if not a.startswith("--")
+             and (i == 0 or args[i - 1] != "--fps")]
+    model = names[0] if names else "midnight-water"
+    out = os.path.join(ROOT, "fluidity-shots")
+    r = fluidity_in_shell(out, model, fps, detail)
+    from PIL import Image
+    a, b, c = (Image.open(f) for f in r["frames"])
+    moved = max(ImageStat.Stat(ImageChops.difference(a, b)).mean)
+    say(f"extension: {r['state']}", r["state"] == "ACTIVE")
+    say("no errors" if not r["errors"] else "\n   ".join(["log:"] + r["errors"][:12]),
+        not r["errors"])
+    say(f"the desktop moves (frame difference {moved:.2f})", moved > 0.05)
+    say(f"GNOME Shell CPU, software rendering: {r['cpu'].get('on')}% with Fluidity at {fps} fps, "
+        f"{r['cpu'].get('covered')}% under a maximised window, {r['cpu'].get('off')}% off", True)
+    say(f"frames: {out}", True)
+    return 0
+
+
 # -------------------------------------------------------------------- screens
 
 def cmd_screens(args):
@@ -1162,6 +1292,40 @@ def _check_image_menu(check, image):
         s = h.wait_for(lambda s: s["settings_open"], 5, "Help ▸ About")
         check("Help ▸ About opens Settings ▸ About", True)
         h.close_window("Settings")
+
+        # Right-click ▸ Animate on the Desktop: the picture becomes a Fluidity scene
+        h.mouse("mousemove", "--window", h.window, "600", "260")
+        time.sleep(0.3)
+        h.mouse("click", "3")
+        h.wait_for(lambda s: s["menu_open"], 3, "right-click menu")
+        mx, my, _mw, _mh = h.popups()[-1]
+        h.glide(mx + 60, my + 361)                       # the tenth item
+        time.sleep(0.3)
+        h.mouse("click", "1")
+        s = h.wait_for(lambda s: s["settings_open"], 5, "Settings ▸ Fluidity")
+        models = os.path.join(h.tmp, "data", "dahlia", "fluidity")
+        made = os.listdir(models) if os.path.isdir(models) else []
+        with open(os.path.join(h.config_home, "dahlia", "settings.json")) as fh:
+            stored = json.load(fh)
+        check("Animate on the Desktop turns the picture into a Fluidity scene and switches it on",
+              made == ["renamed-photo.fluidity"] and stored.get("fluidity_enabled") is True
+              and stored.get("fluidity_model") == "renamed-photo", f"{made} {stored}")
+        h.close_window("Settings")
+
+        # A .fluidity file opened in Dahlia is added to your models
+        shared = os.path.join(folder, "shared scene.fluidity")
+        with open(shared, "w") as fh:
+            json.dump({"fluidity": 1, "name": "Shared", "preset": "smoke",
+                       "colors": ["#000000", "#111111", "#888888", "#ffffff"]}, fh)
+        h.cli(shared)
+        s = h.wait_for(lambda s: s["settings_open"], 5, "Settings for a .fluidity file")
+        time.sleep(1)
+        with open(os.path.join(h.config_home, "dahlia", "settings.json")) as fh:
+            stored = json.load(fh)
+        check("opening a .fluidity file adds it to your models and selects it",
+              os.path.exists(os.path.join(models, "shared scene.fluidity"))
+              and stored.get("fluidity_model") == "shared scene", str(stored.get("fluidity_model")))
+        h.close_window("Settings")
     shutil.rmtree(folder, ignore_errors=True)
 
 
@@ -1205,6 +1369,131 @@ def _check_submenus(check, image):
         s = h.state()
         check("Esc closes the right-click menu, not the window",
               not s["menu_open"] and h.app.poll() is None and s["windows"] == 1, str(s))
+
+
+_RENDER_CHECK = r"""
+import json, os, sys
+sys.path.insert(0, sys.argv[1])
+import gi
+gi.require_version('Gtk', '4.0')
+from gi.repository import Gtk, Gsk, Gdk
+Gtk.init()
+from PIL import Image, ImageChops, ImageStat
+from dahlia import fluidity
+r = Gsk.GLRenderer.new()
+r.realize_for_display(Gdk.Display.get_default())
+out = {}
+models, _ = fluidity.models()
+for motion in sorted(fluidity.IMAGE_PRESETS):
+    m = fluidity.wallpaper_model(motion)
+    m.update(id='picture-' + motion, image=sys.argv[2])
+    models.append(m)
+for m in models:
+    frames = []
+    for i, ph in enumerate((0.0, 0.25, 0.9999995)):
+        path = os.path.join(sys.argv[3], f"{m['id']}-{i}.png")
+        fluidity.render_frame(m, ph, 320, 180, r).save_to_png(path)
+        frames.append(Image.open(path).convert('RGB'))
+    pink = frames[0].getpixel((5, 5)) == (255, 105, 180)
+    out[m['id']] = {
+        'spread': max(ImageStat.Stat(frames[0]).stddev),
+        'motion': max(ImageStat.Stat(ImageChops.difference(frames[0], frames[1])).mean),
+        'seam': max(ImageStat.Stat(ImageChops.difference(frames[0], frames[2])).mean),
+        'failed': pink,
+    }
+r.unrealize()
+print(json.dumps(out))
+"""
+
+
+def _check_fluidity(check, image):
+    """Fluidity: models, safety, every shader (drawn by GTK's GL renderer in an
+    off-screen display), and the real thing in an off-screen GNOME Shell."""
+    from dahlia import fluidity
+    models, problems = fluidity.models()
+    presets = fluidity.presets()
+    covered = {m["preset"] for m in models} | fluidity.IMAGE_PRESETS
+    check(f"all {len(models)} built-in Fluidity models load, covering all {len(presets)} presets",
+          not problems and covered == presets and len(models) >= 12,
+          f"problems: {problems} missing: {presets - covered}")
+
+    tmp = tempfile.mkdtemp(prefix="dahlia-fluidity-check-")
+    bad_models = {
+        "escape.fluidity": {"fluidity": 1, "preset": "../../../etc/passwd"},
+        "code.fluidity": {"fluidity": 1, "preset": "water; void main(){}"},
+        "notone.fluidity": {"preset": "water"},
+        "colour.fluidity": {"fluidity": 1, "preset": "water", "colors": ["red", 1, 2, 3]},
+    }
+    rejected = []
+    for name, data in bad_models.items():
+        with open(os.path.join(tmp, name), "w") as fh:
+            json.dump(data, fh)
+        try:
+            fluidity.load_model(os.path.join(tmp, name))
+        except fluidity.ModelError:
+            rejected.append(name)
+    check("models can only pick Dahlia's own shaders: paths, code and bad values are refused",
+          len(rejected) == len(bad_models), str(rejected))
+
+    display = f":{120 + os.getpid() % 30}"
+    xvfb = subprocess.Popen(["Xvfb", display, "-screen", "0", "800x600x24", "-nolisten", "tcp"],
+                            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    time.sleep(1)
+    try:
+        done = subprocess.run([sys.executable, "-c", _RENDER_CHECK, ROOT, image, tmp],
+                              env=dict(os.environ, DISPLAY=display, GDK_BACKEND="x11",
+                                       GTK_A11Y="none"),
+                              capture_output=True, text=True, timeout=300)
+    finally:
+        xvfb.terminate()
+    try:
+        stats = json.loads(done.stdout.strip().splitlines()[-1])
+    except (ValueError, IndexError):
+        stats = {}
+    failed = [k for k, v in stats.items() if v["failed"] or v["spread"] < 2]
+    still = [k for k, v in stats.items() if v["motion"] < 0.3]
+    seams = [f"{k} ({v['seam']:.2f})" for k, v in stats.items() if v["seam"] > 0.5]
+    check(f"every Fluidity scene draws ({len(stats)} of them, by GTK's GL renderer)",
+          stats and not failed, f"{failed}\n{done.stderr[-800:]}")
+    check("…moves", stats and not still, str(still))
+    check("…and loops seamlessly: the end of a loop matches its start",
+          stats and not seams, ", ".join(seams))
+    shutil.rmtree(tmp, ignore_errors=True)
+
+    if not shutil.which("gnome-shell"):
+        say("skipped the desktop checks: they need gnome-shell", None)
+        return
+    r = fluidity_in_shell(tempfile.mkdtemp(prefix="dahlia-fluidity-shots-"), seconds=4)
+    from PIL import Image, ImageChops, ImageStat
+    a, b = (Image.open(f) for f in r["frames"][:2])
+    moved = max(ImageStat.Stat(ImageChops.difference(a, b)).mean)
+    cpu = r["cpu"]
+    check("Fluidity runs on the desktop in GNOME Shell, without errors",
+          r["state"] == "ACTIVE" and not r["errors"] and moved > 0.05,
+          f"{r['state']} moved {moved:.2f}\n" + "\n".join(r["errors"][:8]))
+    check("…stands still under a maximised window, and stops when switched off",
+          cpu.get("covered", 999) < cpu.get("on", 0) * 0.3 and cpu.get("off", 999) < 5,
+          str(cpu))
+    shutil.rmtree(os.path.dirname(r["frames"][0]), ignore_errors=True)
+
+
+def _check_recent_limit(check):
+    from dahlia.settings import RecentImages
+    tmp = tempfile.mkdtemp(prefix="dahlia-recent-")
+    files = []
+    for i in range(30):
+        path = os.path.join(tmp, f"{i}.png")
+        open(path, "w").close()
+        files.append(path)
+    recent = RecentImages(os.path.join(tmp, "recent.json"))
+    for i, path in enumerate(files):
+        for _ in range(i + 1):               # the later files are viewed more
+            recent.record(path)
+    recent.set_limit(10)
+    kept = {p for p, _ in recent.top(50)}
+    check("Settings ▸ How many to remember: Most viewed is trimmed, the most viewed are kept",
+          len(recent) == 10 and kept == set(files[-10:]), f"{len(recent)} kept")
+    shutil.rmtree(tmp, ignore_errors=True)
 
 
 def cmd_test(_args):
@@ -1577,6 +1866,8 @@ def cmd_test(_args):
     _check_own_readers(check, os.path.join(os.path.dirname(gallery), "own-readers"))
     _check_image_menu(check, files[0])
     _check_submenus(check, files[0])
+    _check_recent_limit(check)
+    _check_fluidity(check, files[0])
     in_folder = loader.list_images(fmt_dir)
     check("← → step through every image format (PDFs are left out of folder view)",
           len(in_folder) == len(samples) - 1, str(len(in_folder)))
@@ -1835,7 +2126,7 @@ def cmd_rebrand(args):
 COMMANDS = {"doctor": cmd_doctor, "icons": cmd_icons, "gallery": cmd_gallery,
             "rebrand": cmd_rebrand,
             "run": cmd_run, "shot": cmd_shot, "test": cmd_test, "screens": cmd_screens,
-            "topbar": cmd_topbar, "formats": cmd_formats}
+            "topbar": cmd_topbar, "formats": cmd_formats, "fluidity": cmd_fluidity}
 
 if __name__ == "__main__":
     if len(sys.argv) < 2 or sys.argv[1] not in COMMANDS:

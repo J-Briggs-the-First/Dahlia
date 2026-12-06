@@ -1,0 +1,16 @@
+{
+  "fluidity": 1,
+  "name": "Golden Spiral",
+  "description": "Logarithmic spirals zooming in for ever.",
+  "preset": "spiral",
+  "loop": 24,
+  "scale": 1.0,
+  "intensity": 1.0,
+  "seed": 0,
+  "colors": [
+    "#1a0a02",
+    "#7a3b05",
+    "#e8a33c",
+    "#fff1c9"
+  ]
+}

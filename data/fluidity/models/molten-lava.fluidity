@@ -1,0 +1,16 @@
+{
+  "fluidity": 1,
+  "name": "Molten Lava",
+  "description": "A river of lava under a cracking crust.",
+  "preset": "lava",
+  "loop": 40,
+  "scale": 1.8,
+  "intensity": 1.0,
+  "seed": 1,
+  "colors": [
+    "#0a0605",
+    "#6e1006",
+    "#ff4b0e",
+    "#ffd56c"
+  ]
+}

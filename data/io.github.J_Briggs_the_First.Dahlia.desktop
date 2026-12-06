@@ -10,8 +10,8 @@ StartupNotify=true
 StartupWMClass=io.github.J_Briggs_the_First.Dahlia
 Categories=Graphics;Viewer;GTK;
 Keywords=image;photo;picture;viewer;gallery;
-MimeType=image/png;image/jpeg;image/gif;image/webp;image/bmp;image/tiff;image/svg+xml;image/svg+xml-compressed;image/heif;image/heic;image/avif;image/x-icon;image/vnd.microsoft.icon;image/x-tga;image/x-portable-anymap;image/x-portable-bitmap;image/x-portable-graymap;image/x-portable-pixmap;image/x-xpixmap;image/x-xbitmap;image/x-icns;image/apng;image/jxl;image/x-exr;image/vnd.radiance;image/x-dds;image/qoi;image/jp2;image/jpx;image/x-pcx;image/x-sgi;image/x-sun-raster;image/wmf;image/x-wmf;image/vnd.adobe.photoshop;image/x-psd;application/illustrator;image/x-eps;image/x-adobe-dng;image/x-dcraw;image/x-canon-cr2;image/x-canon-cr3;image/x-canon-crw;image/x-nikon-nef;image/x-nikon-nrw;image/x-sony-arw;image/x-sony-srf;image/x-sony-sr2;image/x-olympus-orf;image/x-panasonic-rw2;image/x-panasonic-raw2;image/x-fuji-raf;image/x-pentax-pef;image/x-samsung-srw;image/x-sigma-x3f;image/x-kodak-kdc;image/x-minolta-mrw;image/x-hasselblad-3fr;image/x-epson-erf;image/x-psb;image/x-xcf;image/x-compressed-xcf;application/x-krita;image/openraster;image/x-paintnet;application/vnd.corel-draw;application/vnd.visio;application/vnd.ms-visio.drawing.main+xml;image/emf;image/x-emf;image/x-pict;image/cgm;application/x-wpg;application/x-affinity-photo;application/x-affinity-designer;application/x-affinity-publisher;application/x-clip-studio;application/x-adobe-indesign;application/x-sketch;application/vnd.adobe.xd;application/x-procreate;
-Actions=new-window;open;starred-slideshow;settings;
+MimeType=image/png;image/jpeg;image/gif;image/webp;image/bmp;image/tiff;image/svg+xml;image/svg+xml-compressed;image/heif;image/heic;image/avif;image/x-icon;image/vnd.microsoft.icon;image/x-tga;image/x-portable-anymap;image/x-portable-bitmap;image/x-portable-graymap;image/x-portable-pixmap;image/x-xpixmap;image/x-xbitmap;image/x-icns;image/apng;image/jxl;image/x-exr;image/vnd.radiance;image/x-dds;image/qoi;image/jp2;image/jpx;image/x-pcx;image/x-sgi;image/x-sun-raster;image/wmf;image/x-wmf;image/vnd.adobe.photoshop;image/x-psd;application/illustrator;image/x-eps;image/x-adobe-dng;image/x-dcraw;image/x-canon-cr2;image/x-canon-cr3;image/x-canon-crw;image/x-nikon-nef;image/x-nikon-nrw;image/x-sony-arw;image/x-sony-srf;image/x-sony-sr2;image/x-olympus-orf;image/x-panasonic-rw2;image/x-panasonic-raw2;image/x-fuji-raf;image/x-pentax-pef;image/x-samsung-srw;image/x-sigma-x3f;image/x-kodak-kdc;image/x-minolta-mrw;image/x-hasselblad-3fr;image/x-epson-erf;image/x-psb;image/x-xcf;image/x-compressed-xcf;application/x-krita;image/openraster;image/x-paintnet;application/vnd.corel-draw;application/vnd.visio;application/vnd.ms-visio.drawing.main+xml;image/emf;image/x-emf;image/x-pict;image/cgm;application/x-wpg;application/x-affinity-photo;application/x-affinity-designer;application/x-affinity-publisher;application/x-clip-studio;application/x-adobe-indesign;application/x-sketch;application/vnd.adobe.xd;application/x-procreate;application/x-dahlia-fluidity;
+Actions=new-window;open;starred-slideshow;settings;fluidity;
 
 [Desktop Action new-window]
 Name=New Window
@@ -28,3 +28,7 @@ Exec=dahlia --starred --slideshow --fullscreen
 [Desktop Action settings]
 Name=Settings
 Exec=dahlia --settings
+
+[Desktop Action fluidity]
+Name=Fluidity Settings
+Exec=dahlia --fluidity-settings

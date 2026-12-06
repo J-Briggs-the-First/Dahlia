@@ -10,7 +10,7 @@
 </p>
 
 <p align="center">
-  Version 1.0.0 ·
+  Version 1.2.0 ·
   <a href="https://github.com/J-Briggs-the-First/Dahlia">Source code</a> ·
   <a href="https://github.com/J-Briggs-the-First/Dahlia/issues">Report a problem</a> ·
   <a href="#built-with">Built with</a>
@@ -150,8 +150,9 @@ The copy button at the top left copies all of it as text.
 |---|---|
 | Viewing | How quickly the controls hide · the order ← → go in (name, newest, oldest) · loop back to the first image · slideshow speed |
 | Windows & Files | One window or many · ask before moving to the Trash |
-| Pinned & Recent | Your starred images · remember recently viewed images, or clear them |
+| Pinned & Recent | Your starred images · remember recently viewed images, how many (10 to 200), or clear them |
 | Desktop | Show the top-bar icon · make Dahlia your default image viewer |
+| Fluidity | Animate the desktop · the scene, with a live preview · speed · frame rate · detail · pause on battery · add your own scenes |
 | About | Version, what Dahlia is built with, which extra-format tools this computer has, where Dahlia keeps its files, and links (also **Help ▸ About**) |
 | Keyboard Shortcuts | Every key and mouse action |
 
@@ -165,7 +166,8 @@ The copy button at the top left copies all of it as text.
 - **Dahlia**: Open Image…, New Window and Settings
 - **Starred**: your starred images. A **solid gold star** means it's open in Dahlia right now;
   a **gold outline** means it isn't.
-- **Most viewed**: the images you look at most
+- **Fluidity**: switch the [moving desktop](#fluidity) on or off, and its settings
+- **Most viewed**: the images you look at most (as many as **Settings ▸ Pinned & Recent** keeps)
 
 Each list shows its first three; the rest are under **More (n)**.
 
@@ -206,6 +208,80 @@ gnome-extensions enable dahlia@j-briggs-the-first.github.io
    ```
 4. If you use another extension that also sits on the left of the top bar, the one that loads
    last takes second place.
+
+---
+
+## Fluidity
+
+Fluidity sets your desktop gently in motion. Pick a scene in **Settings ▸ Fluidity**, switch on
+**Animate the desktop**, and the desktop behind your windows starts to move: water, ink, smoke,
+rain, flowing lines, or your own wallpaper swirling like ink in water. You can also switch it on
+and off from the [top-bar menu](#the-top-bar).
+
+![Fluidity scenes](screens/15.jpg)
+
+| Scene | What moves |
+|---|---|
+| Midnight Water | A dark sea at night, rolling, with ice-blue and copper glints |
+| Ink Bloom | Red ink blooming through water against a rose backdrop |
+| Flow Lines | Fine streamlines of a changing flow, black on white |
+| Summer Rain | Rain falling past a soft green canopy |
+| Molten Lava | A river of lava under a cracking crust |
+| Smoke | Wisps curling up through still air |
+| Cloud Drift | Clouds drifting and changing shape |
+| Dune Wind | Sand blowing off the crests of desert dunes |
+| Rustling Leaves | Leaves stirring in the breeze, sunlight through the gaps |
+| Data Flow | Blue and gold streams of particles colliding |
+| Vector Field | Arrows showing a swirling flow's direction and speed |
+| Sound Waves | Rings from three moving sources, adding up and cancelling out |
+| Golden Spiral | Logarithmic spirals zooming in for ever |
+| **Your wallpaper** | Your desktop picture, with a choice of **Swirl**, **Ripple** or **Sway** |
+
+To animate any picture, right-click it in Dahlia and choose **Animate on the Desktop**.
+
+**How it moves.** The motion is real fluid flow: every scene is carried by a *divergence-free*
+velocity field, as an incompressible fluid such as water is (this is curl noise, the technique
+films and games use for smoke and water). Flow Lines draws that flow's streamlines exactly.
+Every scene loops seamlessly: the last frame of a loop meets the first exactly, so it never jumps.
+
+**What it costs.** Fluidity is drawn by your graphics card inside GNOME Shell, with nothing
+running on the processor between frames. It stops drawing whenever nobody can see it: when a
+maximised or fullscreen window covers the screen, in the Activities overview, when the screen is
+locked, when **Reduce Animation** is on in GNOME's Accessibility settings, and (if you want) on
+battery. To make it lighter still, lower the **Frame rate** (slow scenes look smooth at 15) or set
+**Detail** to **Light**. It needs the top-bar extension switched on.
+
+### Making your own scenes
+
+A scene is a small `.fluidity` file (JSON). Open one in Dahlia, or use **Add a Model…** in
+Settings ▸ Fluidity, to add it to your scenes. For example:
+
+```json
+{
+  "fluidity": 1,
+  "name": "Deep Purple Sea",
+  "description": "Midnight Water, in purple and gold.",
+  "preset": "water",
+  "loop": 24,
+  "scale": 1.5,
+  "intensity": 1.3,
+  "seed": 5,
+  "colors": ["#05020a", "#2a1040", "#c9a7ff", "#ffc65a"]
+}
+```
+
+| Field | Meaning |
+|---|---|
+| `preset` | Which motion: `water`, `ink`, `lines`, `rain`, `lava`, `smoke`, `clouds`, `sand`, `leaves`, `particles`, `vectorfield`, `waves`, `spiral`, or for a picture `swirl`, `ripple`, `sway` |
+| `loop` | Seconds for one seamless loop at normal speed (4–120) |
+| `scale` | Size of the features: higher means more, smaller detail |
+| `intensity` | Strength of the motion (0–3, 1 is normal) |
+| `seed` | Any number: a different version of the same pattern |
+| `colors` | Four colours, from the darkest or background colour to the brightest highlight |
+| `image` | For `swirl`, `ripple` and `sway`: the picture (next to the file, or a full path) |
+
+A scene can only choose one of Dahlia's own shaders and set these values, so a `.fluidity` file
+from someone else can't run its own code on your graphics card.
 
 ---
 
@@ -259,6 +335,8 @@ dahlia --pin a.jpg            star an image without opening it  (--unpin to unst
 dahlia --list-pinned          print your starred images
 dahlia --list-recent          print your most-viewed images
 dahlia --settings             open Settings
+dahlia --fluidity-settings    open Settings ▸ Fluidity
+dahlia scene.fluidity         add a Fluidity scene
 dahlia --help                 all options
 ```
 
@@ -289,6 +367,7 @@ If Dahlia is already running, the command goes to it.
 | The installed app | `~/.local/share/dahlia/` and `~/.local/bin/dahlia` |
 | The top-bar extension | `~/.local/share/gnome-shell/extensions/dahlia@j-briggs-the-first.github.io/` |
 | CorelDRAW, Visio, EMF… already drawn once | `~/.cache/dahlia/` (safe to delete) |
+| Your Fluidity scenes | `~/.local/share/dahlia/fluidity/` |
 
 ---
 
@@ -301,6 +380,7 @@ If Dahlia is already running, the command goes to it.
 | Image decoding | GdkPixbuf for everyday formats; Dahlia's own readers for Photoshop (PSD/PSB), GIMP (XCF) and the previews inside Krita, Affinity, Sketch and similar files |
 | Extra formats | Pillow, ffmpeg, Poppler, Ghostscript and LibreOffice, when installed |
 | Top bar | A GNOME Shell extension in JavaScript (GJS), for GNOME 45–48 |
+| Fluidity | GLSL fragment shaders, drawn by GNOME Shell on the desktop and by GTK for the preview: curl-noise flow, flow noise and flow-map advection, written for Dahlia |
 | Install | A shell script that installs into your home folder; no root, no packages |
 
 **Settings ▸ About** shows the exact versions on your computer, and **Copy Version Details**
@@ -308,7 +388,7 @@ copies them for a bug report.
 
 **Links:** [source code](https://github.com/J-Briggs-the-First/Dahlia) ·
 [report a problem](https://github.com/J-Briggs-the-First/Dahlia/issues) ·
-version **1.0.0** (in `dahlia/__init__.py`).
+version **1.2.0** (in `dahlia/__init__.py`).
 
 ---
 
@@ -327,9 +407,10 @@ bin/dahlia path/to/image.jpg
 |---|---|
 | `devkit.py doctor` | Check this machine has everything Dahlia needs |
 | `devkit.py run IMAGE` | Run Dahlia and restart it whenever you save a source file |
-| `devkit.py test` | 81 automated checks with real key presses, in an off-screen display |
+| `devkit.py test` | 91 automated checks with real key presses, in an off-screen display |
 | `devkit.py gallery` | Make `test-gallery/`: tricky test images (huge, tiny, rotated, broken…) |
 | `devkit.py formats` | One sample of every supported format (`--from PHOTO` to use your own) |
+| `devkit.py fluidity [SCENE]` | Run Fluidity in an off-screen GNOME Shell: saves frames, reports errors and checks it pauses |
 | `devkit.py topbar` | Try the top-bar extension in a GNOME window, without logging out (`--shot FILE` saves a picture of its menu) |
 | `devkit.py shot IMAGE` | Screenshot Dahlia showing an image |
 | `devkit.py screens IMAGE…` | Remake the README screenshots (`--start N --controls all`) |
@@ -368,9 +449,11 @@ dahlia/jpegtools.py     lossless JPEG rotation
 dahlia/trash.py         undo for Move to Trash
 dahlia/settings.py      settings, stars and recent images
 dahlia/dialogs.py       Properties, Settings, About
+dahlia/fluidity.py      Fluidity scenes, settings and the live preview
 dahlia/style.css        the look
-gnome-extension/        the top-bar extension (GNOME 45–48)
+gnome-extension/        the top-bar extension (GNOME 45–48); fluidity.js draws the desktop
 data/                   icons and the desktop entry
+data/fluidity/          Fluidity's shaders (GLSL) and built-in scenes (.fluidity)
 screens/                README screenshots
 tools/                  developer tools (format_writers.py makes test files)
 ```

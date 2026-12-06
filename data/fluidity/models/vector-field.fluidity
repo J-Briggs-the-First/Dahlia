@@ -1,0 +1,16 @@
+{
+  "fluidity": 1,
+  "name": "Vector Field",
+  "description": "Arrows showing a swirling flow: direction and speed at every point.",
+  "preset": "vectorfield",
+  "loop": 20,
+  "scale": 1.8,
+  "intensity": 1.0,
+  "seed": 2,
+  "colors": [
+    "#0a0c10",
+    "#1d2331",
+    "#46c3ff",
+    "#ff5d7a"
+  ]
+}

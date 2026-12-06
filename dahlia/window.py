@@ -410,7 +410,8 @@ class DahliaWindow(Gtk.ApplicationWindow):
         section(("Remove _Star" if pinned else "_Star as Important", "win.toggle-star", "s"),
                 ("Rotate _Left", "win.rotate-left", "<Shift>r"),
                 ("Rotate _Right", "win.rotate-right", "r"),
-                ("Set as _Wallpaper", "win.wallpaper", None))
+                ("Set as _Wallpaper", "win.wallpaper", None),
+                ("_Animate on the Desktop", "win.fluidity-image", None))
         section(("Move to _Trash", "win.trash", "Delete"))
         section(("_Properties", "win.image-properties", "<Ctrl>i"))
         return menu
@@ -438,6 +439,27 @@ class DahliaWindow(Gtk.ApplicationWindow):
         self.context_menu = menu
         menu.popup()
         self._activity()
+
+    def on_fluidity_image(self):
+        """Make this picture a Fluidity scene (it swirls slowly on the desktop)."""
+        path = self.current_path
+        if path is None:
+            return
+        from . import fluidity
+        stem = os.path.splitext(os.path.basename(path))[0]
+        os.makedirs(fluidity.USER_MODELS, exist_ok=True)
+        model_id = "".join(c if c.isalnum() or c in "-_" else "-" for c in stem).strip("-") or "picture"
+        target = os.path.join(fluidity.USER_MODELS, model_id + fluidity.EXTENSION)
+        with open(target, "w", encoding="utf-8") as fh:
+            json.dump({"fluidity": 1, "name": stem, "preset": "swirl", "image": path,
+                       "description": "Your picture, swirling slowly like ink in water.",
+                       "loop": 20, "scale": 2.5, "intensity": 1.0, "seed": 0,
+                       "colors": ["#000000", "#000000", "#000000", "#000000"]}, fh, indent=2)
+        self.settings["fluidity_model"] = model_id
+        self.settings["fluidity_enabled"] = True
+        app = self.get_application()
+        if app is not None:
+            app._settings("fluidity")
 
     # =============================================== rename and convert
 
@@ -645,6 +667,7 @@ class DahliaWindow(Gtk.ApplicationWindow):
             "file-properties": lambda: self.show_properties("file"),
             "rename": self.on_rename, "context-menu": self.show_context_menu,
             "toggle-star": self.toggle_pin,
+            "fluidity-image": self.on_fluidity_image,
         }
         for name, fn in simple.items():
             action = Gio.SimpleAction.new(name, None)
@@ -692,7 +715,7 @@ class DahliaWindow(Gtk.ApplicationWindow):
         self._enable("save", has and self.edited is not None)
         current = self.current_path
         for name in ("show-in-folder", "open-with", "trash", "copy-path", "file-properties",
-                     "pin", "rename", "toggle-star"):
+                     "pin", "rename", "toggle-star", "fluidity-image"):
             self._enable(name, current is not None)
         self._update_star()
 
@@ -732,6 +755,13 @@ class DahliaWindow(Gtk.ApplicationWindow):
 
     def open_path(self, path):
         path = os.path.abspath(path)
+        if path.lower().endswith(".fluidity"):        # a Fluidity model, not a picture
+            app = self.get_application()
+            if app is not None:
+                app.open_fluidity_model(path)
+            if not self.files:
+                self.canvas.show_message("Open an image with Ctrl+O, or drop one here")
+            return
         self.collection = None
         if os.path.isdir(path):
             folder, target = path, None

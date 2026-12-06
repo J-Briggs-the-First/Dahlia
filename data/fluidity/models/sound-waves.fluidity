@@ -1,0 +1,16 @@
+{
+  "fluidity": 1,
+  "name": "Sound Waves",
+  "description": "Rings from three moving sources, adding up and cancelling out.",
+  "preset": "waves",
+  "loop": 16,
+  "scale": 1.0,
+  "intensity": 1.0,
+  "seed": 0,
+  "colors": [
+    "#05040a",
+    "#3a3f66",
+    "#2fd6c4",
+    "#ff7aa8"
+  ]
+}

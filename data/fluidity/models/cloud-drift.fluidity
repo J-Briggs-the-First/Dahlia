@@ -1,0 +1,16 @@
+{
+  "fluidity": 1,
+  "name": "Cloud Drift",
+  "description": "Clouds drifting and changing shape across a blue sky.",
+  "preset": "clouds",
+  "loop": 60,
+  "scale": 1.6,
+  "intensity": 1.0,
+  "seed": 9,
+  "colors": [
+    "#2b5f9e",
+    "#bcd6ef",
+    "#ffffff",
+    "#8d99ae"
+  ]
+}

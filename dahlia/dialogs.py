@@ -631,7 +631,7 @@ class SettingsWindow(Gtk.Window):
 
     PAGES = [("viewing", "Viewing"), ("windows", "Windows & Files"),
              ("pinned", "Pinned & Recent"), ("desktop", "Desktop"),
-             ("shortcuts", "Keyboard Shortcuts"), ("about", "About")]
+             ("fluidity", "Fluidity"), ("shortcuts", "Keyboard Shortcuts"), ("about", "About")]
 
     def __init__(self, parent, settings, recent, pins, page="viewing"):
         super().__init__(transient_for=parent, modal=True, title="Settings",
@@ -646,7 +646,8 @@ class SettingsWindow(Gtk.Window):
         self.stack = Gtk.Stack(transition_type=Gtk.StackTransitionType.CROSSFADE, hexpand=True)
         builders = {"viewing": self._viewing_page, "windows": self._windows_page,
                     "pinned": self._pinned_page, "desktop": self._desktop_page,
-                    "shortcuts": self._shortcuts_page, "about": self._about_page}
+                    "shortcuts": self._shortcuts_page, "about": self._about_page,
+                    "fluidity": self._fluidity_page}
         for name, title in self.PAGES:
             self.stack.add_titled(builders[name](), name, title)
         sidebar = Gtk.StackSidebar(stack=self.stack)
@@ -660,6 +661,7 @@ class SettingsWindow(Gtk.Window):
 
         recent.connect(self._update_recent)
         pins.connect(self._update_pins)
+        settings.connect(self._on_setting)
         self.connect("close-request", self._on_close)
         self.connect("map", lambda *_: GLib.idle_add(lambda: self.set_focus(None) and False))
 
@@ -671,6 +673,7 @@ class SettingsWindow(Gtk.Window):
     def _on_close(self, *_):
         self.recent.disconnect(self._update_recent)
         self.pins.disconnect(self._update_pins)
+        self.settings.disconnect(self._on_setting)
         return False
 
     # -------------------------------------------------------------- pages
@@ -748,6 +751,11 @@ class SettingsWindow(Gtk.Window):
                           "Shown under File ▸ Open Recent and in the top bar, most viewed "
                           "first. Kept only on this computer.",
                           self._switch("remember_recent")),
+                self._row("How many to remember",
+                          "Most viewed keeps this many images; the least viewed are dropped "
+                          "first. The menus show the top of the list.",
+                          self._dropdown("recent_limit", [(n, f"{n} images")
+                                                          for n in (10, 25, 50, 100, 200)])),
                 self._row_widget(self.recent_label, self.clear_button),
             ),
         )
@@ -947,6 +955,184 @@ class SettingsWindow(Gtk.Window):
     def _on_make_default(self, *_):
         make_default_viewer()
         self._update_default()
+
+    # ------------------------------------------------------------ fluidity
+
+    def _fluidity_page(self):
+        from . import fluidity
+        self._fl = fluidity
+        self.fl_preview = fluidity.FluidityPreview()
+        self.fl_preview.set_size_request(-1, 300)
+        self.fl_name = Gtk.Label(xalign=0, margin_top=10)
+        self.fl_name.add_css_class("heading")
+        self.fl_desc = Gtk.Label(xalign=0, wrap=True)
+        self.fl_desc.add_css_class("dim-label")
+        intro = Gtk.Label(
+            label="Fluidity sets your desktop gently in motion: water, ink, smoke, rain, "
+                  "flowing lines, or your own wallpaper swirling like ink in water. Every "
+                  "scene loops seamlessly. It runs on the graphics card, at the frame rate "
+                  "you choose, and pauses whenever windows cover the desktop.",
+            wrap=True, xalign=0, margin_top=8)
+        intro.add_css_class("tip")
+
+        self.fl_switch = Gtk.Switch()
+        self.fl_switch.set_active(self.settings["fluidity_enabled"])
+        self.fl_switch.connect("notify::active", lambda sw, _p: self.settings.__setitem__(
+            "fluidity_enabled", sw.get_active()))
+        self.fl_status = Gtk.Label(xalign=0, wrap=True)
+        self.fl_status.add_css_class("dim-label")
+        self.fl_status.add_css_class("caption")
+        status = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
+        status.append(Gtk.Label(label="Animate the desktop", xalign=0))
+        status.append(self.fl_status)
+
+        self.fl_scenes = Gtk.ListBox(selection_mode=Gtk.SelectionMode.SINGLE)
+        self.fl_scenes.add_css_class("boxed-list")
+        self.fl_scenes.connect("row-selected", self._on_scene_selected)
+        self.fl_motion_row = self._row("How your wallpaper moves", None,
+                                       self._dropdown("fluidity_motion",
+                                                      [(m, label) for m, label, _d in fluidity.MOTIONS]))
+        import_button = Gtk.Button(label="Add a Model…")
+        import_button.connect("clicked", self._on_import_model)
+        folder_button = Gtk.Button(icon_name="folder-open-symbolic",
+                                   tooltip_text="Open your models folder")
+        folder_button.connect("clicked", self._on_models_folder)
+        buttons = Gtk.Box(spacing=6, halign=Gtk.Align.END, margin_top=6)
+        buttons.append(folder_button)
+        buttons.append(import_button)
+
+        page = self._page(
+            self.fl_preview, self.fl_name, self.fl_desc, intro,
+            self._list(self._row_widget(status, self.fl_switch)),
+            self._heading("Scene"),
+            self.fl_scenes,
+            self._list(self.fl_motion_row),
+            buttons,
+            self._heading("Motion and power"),
+            self._list(
+                self._row("Speed", None, self._dropdown("fluidity_speed", [
+                    (0.5, "Slower"), (0.75, "Slow"), (1.0, "Normal"), (1.5, "Fast"),
+                    (2.0, "Faster")])),
+                self._row("Frame rate", "Lower is gentler on the graphics card and battery; "
+                          "slow scenes look smooth even at 15.",
+                          self._dropdown("fluidity_fps", [(15, "15 fps"), (24, "24 fps"),
+                                                          (30, "30 fps"), (60, "60 fps")])),
+                self._row("Detail", "Light draws fewer layers of fine detail: about half "
+                          "the work for the graphics card.",
+                          self._dropdown("fluidity_detail", [("standard", "Standard"),
+                                                             ("light", "Light")])),
+                self._row("Pause on battery", "Stand still when the computer is not plugged in.",
+                          self._switch("fluidity_pause_battery")),
+            ),
+        )
+        self._fill_scenes()
+        self._update_fluidity()
+        return page
+
+    def _fill_scenes(self):
+        fl = self._fl
+        while (row := self.fl_scenes.get_first_child()) is not None:
+            self.fl_scenes.remove(row)
+        models, problems = fl.models()
+        self._fl_models = {m["id"]: m for m in models}
+        entries = [(fl.WALLPAPER, "Your wallpaper",
+                    "Your current desktop picture, set gently moving.")]
+        entries += [(m["id"], m["name"], m["description"]) for m in models]
+        selected = None
+        for model_id, name, desc in entries:
+            texts = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2, margin_top=8,
+                            margin_bottom=8, margin_start=12, margin_end=12)
+            texts.append(Gtk.Label(label=name, xalign=0))
+            sub = Gtk.Label(label=desc, xalign=0, wrap=True)
+            sub.add_css_class("dim-label")
+            sub.add_css_class("caption")
+            texts.append(sub)
+            row = Gtk.ListBoxRow(child=texts)
+            row.model_id = model_id
+            self.fl_scenes.append(row)
+            if model_id == self.settings["fluidity_model"]:
+                selected = row
+        for path, why in problems:
+            label = Gtk.Label(label=f"{os.path.basename(path)}: {why}", xalign=0, wrap=True,
+                              margin_top=6, margin_bottom=6, margin_start=12, margin_end=12)
+            label.add_css_class("error")
+            row = Gtk.ListBoxRow(child=label, selectable=False, activatable=False)
+            row.model_id = None
+            self.fl_scenes.append(row)
+        self.fl_scenes.select_row(selected or self.fl_scenes.get_row_at_index(0))
+
+    def _on_scene_selected(self, _box, row):
+        if row is not None and getattr(row, "model_id", None):
+            self.settings["fluidity_model"] = row.model_id
+            self._update_fluidity()
+
+    def _current_scene(self):
+        fl = self._fl
+        model_id = self.settings["fluidity_model"]
+        if model_id == fl.WALLPAPER:
+            return fl.wallpaper_model(self.settings["fluidity_motion"])
+        return self._fl_models.get(model_id) or next(iter(self._fl_models.values()), None)
+
+    def _update_fluidity(self):
+        if not hasattr(self, "fl_preview"):
+            return
+        model = self._current_scene()
+        self.fl_motion_row.set_visible(self.settings["fluidity_model"] == self._fl.WALLPAPER)
+        if model is not None:
+            self.fl_name.set_label(model["name"])
+            self.fl_desc.set_label(model["description"])
+            if model.get("preset") in self._fl.IMAGE_PRESETS and not model.get("image"):
+                self.fl_desc.set_label("There’s no picture to move: set a desktop wallpaper "
+                                       "first (right-click a picture ▸ Set as Wallpaper).")
+            self.fl_preview.set_model(model, self.settings["fluidity_speed"])
+        self.fl_preview.fps = self.settings["fluidity_fps"]
+        if self.fl_switch.get_active() != self.settings["fluidity_enabled"]:
+            self.fl_switch.set_active(self.settings["fluidity_enabled"])
+        shell = self._shell_settings()
+        on = shell is not None and EXTENSION_UUID in shell.get_strv("enabled-extensions")
+        if not on:
+            self.fl_status.set_label("Fluidity is drawn by the top-bar extension: turn it on "
+                                     "in the Desktop page first (then log out and in once).")
+        elif self.settings["fluidity_enabled"]:
+            self.fl_status.set_label("On: your desktop is moving. Also in the top-bar menu.")
+        else:
+            self.fl_status.set_label("Off. You can also switch it from the top-bar menu.")
+
+    def _on_setting(self, key):
+        if key.startswith("fluidity_"):
+            self._update_fluidity()
+
+    def _on_import_model(self, *_):
+        filters = Gio.ListStore.new(Gtk.FileFilter)
+        models = Gtk.FileFilter(name="Fluidity models")
+        models.add_pattern("*.fluidity")
+        filters.append(models)
+        dialog = Gtk.FileDialog(title="Add a Fluidity Model", filters=filters)
+
+        def done(d, res):
+            try:
+                f = d.open_finish(res)
+            except GLib.Error:
+                return
+            if f and f.get_path():
+                self.add_model(f.get_path())
+
+        dialog.open(self, None, done)
+
+    def add_model(self, path):
+        """Copy a .fluidity file into your models and select it."""
+        try:
+            model = self._fl.import_model(path)
+        except self._fl.ModelError as e:
+            Gtk.AlertDialog(message="That model can’t be used", detail=str(e)).show(self)
+            return
+        self.settings["fluidity_model"] = model["id"]
+        self._fill_scenes()
+        self._update_fluidity()
+
+    def _on_models_folder(self, *_):
+        os.makedirs(self._fl.USER_MODELS, exist_ok=True)
+        Gtk.FileLauncher.new(Gio.File.new_for_path(self._fl.USER_MODELS)).launch(self, None, None)
 
     # --------------------------------------------------------------- about
 

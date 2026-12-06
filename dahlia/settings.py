@@ -100,16 +100,35 @@ class Settings:
         "remember_recent": True,
         "multiple_windows": False,   # opening an image from Files / the terminal gets a new window
         "order": "name",             # name | newest | oldest
+        "recent_limit": 50,          # how many viewed images Most viewed remembers
+        # Fluidity (drawn by the top-bar extension, which reads this file too)
+        "fluidity_enabled": False,
+        "fluidity_model": "midnight-water",   # a model's file name, or "wallpaper"
+        "fluidity_motion": "swirl",           # how "wallpaper" moves: swirl | ripple | sway
+        "fluidity_speed": 1.0,
+        "fluidity_fps": 30,
+        "fluidity_detail": "standard",        # standard | light
+        "fluidity_pause_battery": True,
     }
-    CHOICES = {"order": ("name", "newest", "oldest")}
+    CHOICES = {"order": ("name", "newest", "oldest"), "recent_limit": (10, 25, 50, 100, 200),
+               "fluidity_motion": ("swirl", "ripple", "sway"),
+               "fluidity_speed": (0.5, 0.75, 1.0, 1.5, 2.0),
+               "fluidity_fps": (15, 24, 30, 60), "fluidity_detail": ("standard", "light")}
     LIMITS = {"hide_after_seconds": (1, 10), "slideshow_seconds": (1, 60)}
 
     def __init__(self, path=None):
         self.path = path or os.path.join(CONFIG_DIR, "settings.json")
-        self._values = dict(self.DEFAULTS)
+        self._values = self._read()
+        self._listeners = []
+        self._monitor = None
+
+    def _read(self):
+        values = dict(self.DEFAULTS)
         stored = _load(self.path)
         for key, default in self.DEFAULTS.items():
             value = stored.get(key)
+            if isinstance(default, float) and type(value) is int:
+                value = float(value)
             if type(value) is not type(default):   # missing or wrong type: keep default
                 continue
             if key in self.LIMITS:
@@ -117,8 +136,28 @@ class Settings:
                 value = max(lo, min(hi, value))
             if key in self.CHOICES and value not in self.CHOICES[key]:
                 continue
-            self._values[key] = value
-        self._listeners = []
+            values[key] = value
+        return values
+
+    def watch(self):
+        """Follow changes made outside Dahlia (the top bar's Fluidity switch)."""
+        from gi.repository import Gio
+        try:
+            self._monitor = Gio.File.new_for_path(self.path).monitor_file(
+                Gio.FileMonitorFlags.NONE, None)
+        except GLib.Error:
+            return
+        self._monitor.connect("changed", self._on_file_changed)
+
+    def _on_file_changed(self, _monitor, _file, _other, _event):
+        fresh = self._read()
+        changed = [k for k in fresh if fresh[k] != self._values.get(k)]
+        if not changed:
+            return
+        self._values = fresh
+        for key in changed:
+            for fn in list(self._listeners):
+                fn(key)
 
     def __getitem__(self, key):
         return self._values[key]
@@ -128,7 +167,8 @@ class Settings:
             return
         self._values[key] = value
         try:
-            _save(self.path, self._values)
+            # keep keys this version doesn't know (written by a newer Dahlia, say)
+            _save(self.path, {**_load(self.path), **self._values})
         except OSError:
             pass
         for fn in list(self._listeners):
@@ -145,7 +185,7 @@ class Settings:
 class RecentImages:
     """Images ranked by how often they've been viewed (ties: most recent first)."""
 
-    KEEP = 300      # entries remembered
+    KEEP = 50       # entries remembered (Settings ▸ Pinned & Recent changes it)
     SHOW = 10       # entries in the menu
 
     def __init__(self, path=None):
@@ -156,18 +196,30 @@ class RecentImages:
             for p, v in raw.items() if isinstance(v, dict)
         }
         self._listeners = []
+        self.limit = self.KEEP
 
     def __len__(self):
         return len(self._items)
+
+    def set_limit(self, limit):
+        """Remember at most LIMIT images: the least viewed go first."""
+        self.limit = limit
+        if self._trim():
+            self._changed()
+
+    def _trim(self):
+        if len(self._items) <= self.limit:
+            return False
+        ranked = sorted(self._items, key=self._rank)
+        for p in ranked[self.limit:]:
+            del self._items[p]
+        return True
 
     def record(self, path):
         item = self._items.setdefault(path, {"count": 0, "last": 0.0})
         item["count"] += 1
         item["last"] = time.time()
-        if len(self._items) > self.KEEP:
-            ranked = sorted(self._items, key=self._rank)
-            for p in ranked[self.KEEP:]:
-                del self._items[p]
+        self._trim()
         self._changed()
 
     def top(self, n=SHOW):

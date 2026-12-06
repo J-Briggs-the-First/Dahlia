@@ -100,7 +100,7 @@ rm -rf "$PREFIX"
 mkdir -p "$PREFIX" "$BIN" "$APPS"
 cp -r "$SRC/dahlia" "$SRC/bin" "$PREFIX/"
 mkdir -p "$PREFIX/data"
-cp -r "$SRC/data/icons" "$PREFIX/data/"
+cp -r "$SRC/data/icons" "$SRC/data/fluidity" "$PREFIX/data/"
 find "$PREFIX" -name "__pycache__" -prune -exec rm -rf {} +
 chmod +x "$PREFIX/bin/dahlia"
 ln -sf "$PREFIX/bin/dahlia" "$BIN/dahlia"
@@ -161,10 +161,13 @@ fi
 if [[ -n "$topbar" ]]; then
   rm -rf "$EXT_DIR"
   mkdir -p "$EXT_DIR/icons"
-  for f in metadata.json extension.js stylesheet.css; do
+  for f in metadata.json extension.js fluidity.js stylesheet.css; do
     sed -e "s|@APP_ID@|$APP_ID|g" -e "s|@APP_NAME@|$APP_NAME|g" "$SRC/gnome-extension/$f" > "$EXT_DIR/$f"
   done
   cp "$SRC/data/$APP_ID-symbolic.svg" "$EXT_DIR/icons/dahlia-symbolic.svg"
+  # Fluidity: the shaders and models the desktop is drawn with
+  mkdir -p "$EXT_DIR/fluidity"
+  cp -r "$SRC/data/fluidity/shaders" "$SRC/data/fluidity/models" "$EXT_DIR/fluidity/"
   set_topbar_enabled 1
   echo "Top bar: installed and switched on. It appears the next time GNOME starts:"
   echo "         log out and back in (on X11 you can also press Alt+F2, type r, press Enter)."

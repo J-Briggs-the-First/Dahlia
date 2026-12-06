@@ -1,0 +1,16 @@
+{
+  "fluidity": 1,
+  "name": "Ink Bloom",
+  "description": "Red ink blooming through clear water against a rose backdrop.",
+  "preset": "ink",
+  "loop": 30,
+  "scale": 2.2,
+  "intensity": 1.0,
+  "seed": 7,
+  "colors": [
+    "#4a0a1c",
+    "#c2335e",
+    "#d11c22",
+    "#ff9b6a"
+  ]
+}
