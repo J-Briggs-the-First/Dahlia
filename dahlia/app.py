@@ -11,7 +11,7 @@ gi.require_version("Gdk", "4.0")
 from gi.repository import Gdk, Gio, GLib, Gtk  # noqa: E402
 
 from . import APP_ID, APP_NAME, DATA_DIR, PACKAGE_DIR, VERSION  # noqa: E402
-from .dialogs import SettingsWindow, about_dialog  # noqa: E402
+from .dialogs import SettingsWindow  # noqa: E402
 from .settings import OpenImages, PinnedImages, RecentImages, Settings  # noqa: E402
 from .window import DahliaWindow, save_widget_png  # noqa: E402
 
@@ -24,7 +24,8 @@ MENU = [
          "PINNED", "RECENT"],
         [("_Save", "win.save", None), ("_Export As…", "win.save-as", None)],
         [("_Print…", "win.print", None), ("Set as _Wallpaper", "win.wallpaper", None)],
-        [("Open _With…", "win.open-with", None), ("Show in _Folder", "win.show-in-folder", None)],
+        [("Open _With…", "win.open-with", None), ("Show in _Folder", "win.show-in-folder", None),
+         ("_Rename…", "win.rename", "F2")],
         [("_Properties", "win.file-properties", None)],
         [("Move to _Trash", "win.trash", "Delete")],
         [("_Close Window", "win.close", None), ("_Quit", "app.quit", None)],
@@ -235,6 +236,8 @@ class DahliaApp(Gtk.Application):
         if win in self.windows:
             self.windows.remove(win)
         GLib.idle_add(lambda: self.publish_open() and False)
+        for other in self.windows:
+            other._write_state()          # (for tests: how many windows are left)
         return False
 
     def publish_open(self):
@@ -345,7 +348,7 @@ class DahliaApp(Gtk.Application):
     # ------------------------------------------------------------ dialogs
 
     def _about(self):
-        about_dialog(self.window).present()
+        self._settings("about")
 
     def _shortcuts(self):
         self._settings("shortcuts")
@@ -390,6 +393,11 @@ class DahliaApp(Gtk.Application):
                 save_widget_png(self.settings_window, f"{stem}-settings.png")
             for i, pop in enumerate(win.open_popovers()):
                 save_widget_png(pop, f"{stem}-menu{i}.png")
+            others = [w for w in Gtk.Window.list_toplevels()
+                      if w.get_visible() and w.get_transient_for() is win
+                      and w is not self.settings_window]
+            for i, dialog in enumerate(others):
+                save_widget_png(dialog, f"{stem}-dialog{i}.png")
             return win.save_screenshot(shot)
 
         def on_signal():

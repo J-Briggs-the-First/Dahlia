@@ -16,6 +16,7 @@ DEFAULT_VIEWER_MIMES = [
 # the top-bar (GNOME Shell) extension that install.sh adds
 EXTENSION_UUID = "dahlia@j-briggs-the-first.github.io"
 VERSION = "1.0.0"
+REPO_URL = "https://github.com/J-Briggs-the-First/Dahlia"
 
 PACKAGE_DIR = os.path.dirname(os.path.abspath(__file__))
 # When run from a source checkout the data folder sits next to the package;

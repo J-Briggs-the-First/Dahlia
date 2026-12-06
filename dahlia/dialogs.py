@@ -9,9 +9,11 @@ from fractions import Fraction
 import gi
 
 gi.require_version("Gtk", "4.0")
-from gi.repository import Gio, GLib, Gtk, Pango  # noqa: E402
+gi.require_version("Gdk", "4.0")
+from gi.repository import Gdk, Gio, GLib, Gtk, Pango  # noqa: E402
 
-from . import APP_ID, APP_NAME, DEFAULT_VIEWER_MIMES, EXTENSION_UUID, VERSION  # noqa: E402
+from . import (APP_ID, APP_NAME, DEFAULT_VIEWER_MIMES, EXTENSION_UUID, PACKAGE_DIR,  # noqa: E402
+               REPO_URL, VERSION)
 
 try:  # Pillow is optional; it only adds camera (EXIF) details.
     from PIL import ExifTags, Image as PILImage
@@ -33,139 +35,420 @@ def _fmt_time(ts):
     return datetime.fromtimestamp(ts).strftime("%-d %B %Y, %H:%M")
 
 
+def _rational(v):
+    try:
+        return float(v)
+    except (TypeError, ValueError, ZeroDivisionError):
+        return None
+
+
 def _exif_rows(path):
+    """Camera details from the file's EXIF, as (label, text) rows, plus
+    (latitude, longitude) when the photo has a location (else None)."""
     if PILImage is None:
-        return []
+        return [], None
     try:
         with PILImage.open(path) as im:
             exif = im.getexif()
             if not exif:
-                return []
+                return [], None
             data = dict(exif)
+            for ifd in (ExifTags.IFD.Exif,):
+                try:
+                    data.update(exif.get_ifd(ifd))
+                except Exception:
+                    pass
             try:
-                data.update(exif.get_ifd(ExifTags.IFD.Exif))
+                gps = exif.get_ifd(ExifTags.IFD.GPSInfo)
             except Exception:
-                pass
+                gps = {}
     except Exception:
-        return []
+        return [], None
 
     names = {v: k for k, v in ExifTags.TAGS.items()}
 
     def get(name):
-        return data.get(names.get(name))
+        value = data.get(names.get(name))
+        if isinstance(value, bytes):
+            value = value.decode("utf-8", "replace").strip("\0 ")
+        return value
+
+    def text(name):
+        v = get(name)
+        return str(v).strip() if v not in (None, "") else None
 
     rows = []
-    make, model = get("Make"), get("Model")
+    make, model = text("Make") or "", text("Model") or ""
     if make or model:
-        make = str(make or "").strip()
-        model = str(model or "").strip()
         cam = model if model.lower().startswith(make.lower()) else f"{make} {model}".strip()
         rows.append(("Camera", cam))
-    if get("LensModel"):
-        rows.append(("Lens", str(get("LensModel")).strip()))
-    taken = get("DateTimeOriginal") or get("DateTime")
+    if text("LensModel"):
+        rows.append(("Lens", text("LensModel")))
+    taken = text("DateTimeOriginal") or text("DateTime")
     if taken:
         try:
-            taken = datetime.strptime(str(taken), "%Y:%m:%d %H:%M:%S").strftime("%-d %B %Y, %H:%M")
+            taken = datetime.strptime(taken, "%Y:%m:%d %H:%M:%S").strftime("%-d %B %Y, %H:%M")
         except ValueError:
             pass
-        rows.append(("Taken", str(taken)))
-    exp = get("ExposureTime")
+        rows.append(("Taken", taken))
+    exp = _rational(get("ExposureTime"))
     if exp:
-        e = float(exp)
-        rows.append(("Exposure", f"1/{round(1 / e)} s" if 0 < e < 1 else f"{e:g} s"))
-    if get("FNumber"):
-        rows.append(("Aperture", f"f/{float(get('FNumber')):.1f}"))
+        rows.append(("Exposure", f"1/{round(1 / exp)} s" if 0 < exp < 1 else f"{exp:g} s"))
+    if _rational(get("FNumber")):
+        rows.append(("Aperture", f"f/{_rational(get('FNumber')):.1f}"))
     iso = get("ISOSpeedRatings") or get("PhotographicSensitivity")
     if iso:
-        rows.append(("ISO", str(iso)))
-    if get("FocalLength"):
-        rows.append(("Focal length", f"{float(get('FocalLength')):g} mm"))
-    if get("Software"):
-        rows.append(("Software", str(get("Software")).strip()))
-    return rows
+        rows.append(("ISO", str(iso[0] if isinstance(iso, tuple) else iso)))
+    focal = _rational(get("FocalLength"))
+    if focal:
+        eq = get("FocalLengthIn35mmFilm")
+        rows.append(("Focal length", f"{focal:g} mm" + (f" ({eq} mm full-frame equivalent)" if eq else "")))
+    bias = _rational(get("ExposureBiasValue"))
+    if bias:
+        rows.append(("Exposure compensation", f"{bias:+.1f} EV"))
+    flash = get("Flash")
+    if isinstance(flash, int):
+        rows.append(("Flash", "Fired" if flash & 1 else "Didn’t fire"))
+    programs = {1: "Manual", 2: "Program", 3: "Aperture priority", 4: "Shutter priority",
+                5: "Creative", 6: "Action", 7: "Portrait", 8: "Landscape"}
+    if get("ExposureProgram") in programs:
+        rows.append(("Mode", programs[get("ExposureProgram")]))
+    metering = {1: "Average", 2: "Centre-weighted", 3: "Spot", 4: "Multi-spot", 5: "Pattern",
+                6: "Partial"}
+    if get("MeteringMode") in metering:
+        rows.append(("Metering", metering[get("MeteringMode")]))
+    if get("WhiteBalance") in (0, 1):
+        rows.append(("White balance", "Auto" if get("WhiteBalance") == 0 else "Manual"))
+    for label, tag in (("Description", "ImageDescription"), ("Artist", "Artist"),
+                       ("Copyright", "Copyright"), ("Software", "Software")):
+        if text(tag):
+            rows.append((label, text(tag)))
+
+    where = None
+    try:
+        def degrees(values, ref):
+            d, m, sec = (float(x) for x in values)
+            v = d + m / 60 + sec / 3600
+            return -v if ref in ("S", "W") else v
+        if gps.get(2) and gps.get(4):
+            lat, lon = degrees(gps[2], gps.get(1, "N")), degrees(gps[4], gps.get(3, "E"))
+            where = (lat, lon)
+            place = f"{abs(lat):.5f}° {'S' if lat < 0 else 'N'}, {abs(lon):.5f}° {'W' if lon < 0 else 'E'}"
+            if gps.get(6) is not None:
+                place += f", altitude {float(gps[6]):.0f} m"
+            rows.append(("Location", place))
+    except (TypeError, ValueError, ZeroDivisionError):
+        where = None
+    return rows, where
+
+
+def _pil_details(path):
+    """What Pillow can say about the file beyond the pixels: resolution (dpi),
+    colour profile, frame count and length, bit depth."""
+    out = {}
+    if PILImage is None:
+        return out
+    try:
+        with PILImage.open(path) as im:
+            dpi = im.info.get("dpi")
+            if dpi and dpi[0] and float(dpi[0]) > 1:
+                out["dpi"] = round(float(dpi[0]))
+            icc = im.info.get("icc_profile")
+            if icc:
+                try:
+                    from io import BytesIO
+
+                    from PIL import ImageCms
+                    desc = ImageCms.getProfileDescription(ImageCms.ImageCmsProfile(BytesIO(icc)))
+                    out["profile"] = desc.strip()
+                except Exception:
+                    out["profile"] = "Embedded"
+            out["mode"] = im.mode
+            frames = getattr(im, "n_frames", 1)
+            if frames > 1 and im.format in ("GIF", "PNG", "WEBP"):
+                total = 0
+                for i in range(min(frames, 2000)):
+                    im.seek(i)
+                    total += im.info.get("duration") or 0
+                out["frames"] = (frames, total / 1000)
+            exif = im.getexif()
+            if exif and exif.get(0x0112, 1) not in (1, None):
+                out["orientation"] = exif.get(0x0112)
+    except Exception:
+        pass
+    return out
+
+
+_RATIOS = {(1, 1): "square", (3, 2): "classic 35 mm photo", (4, 3): "most phone and compact cameras",
+           (16, 9): "widescreen", (5, 4): "large format", (21, 9): "ultrawide",
+           (9, 16): "phone portrait", (2, 3): "portrait photo", (3, 4): "portrait"}
+_ORIENTATION = {2: "Mirrored", 3: "Upside down", 4: "Upside down, mirrored", 5: "Turned, mirrored",
+                6: "Turned 90° right", 7: "Turned, mirrored", 8: "Turned 90° left"}
+_MODES = {"1": "Black and white", "L": "Greyscale", "LA": "Greyscale with transparency",
+          "P": "Palette (indexed colour)", "RGB": "RGB", "RGBA": "RGB with transparency",
+          "CMYK": "CMYK", "I;16": "Greyscale, 16 bits", "I;16B": "Greyscale, 16 bits",
+          "I": "32-bit integer", "F": "32-bit float", "LAB": "Lab", "YCbCr": "YCbCr"}
+
+
+class Histogram(Gtk.DrawingArea):
+    """Red, green and blue levels of the picture, with brightness behind them."""
+
+    def __init__(self, pixbuf):
+        super().__init__(content_height=110, hexpand=True)
+        self.add_css_class("histogram")
+        self.levels = self._levels(pixbuf)
+        self.set_draw_func(self._draw)
+
+    @staticmethod
+    def _levels(pb):
+        if PILImage is None or pb is None:
+            return None
+        w, h = pb.get_width(), pb.get_height()
+        scale = min(1.0, 400 / max(w, h))
+        small = pb.scale_simple(max(1, round(w * scale)), max(1, round(h * scale)), 1)
+        mode = "RGBA" if small.get_has_alpha() else "RGB"
+        im = PILImage.frombytes(mode, (small.get_width(), small.get_height()),
+                                small.get_pixels(), "raw", mode, small.get_rowstride())
+        rgb = im.convert("RGB")
+        hist = rgb.histogram()
+        return [rgb.convert("L").histogram()] + [hist[i * 256:(i + 1) * 256] for i in range(3)]
+
+    def _draw(self, _area, cr, w, h):
+        if not self.levels:
+            return
+        top = max(max(c[1:255]) for c in self.levels) or 1    # ignore clipped ends when scaling
+        colours = [(1, 1, 1, 0.16), (0.95, 0.3, 0.3, 0.55), (0.35, 0.85, 0.4, 0.55),
+                   (0.35, 0.55, 1.0, 0.55)]
+        for counts, colour in zip(self.levels, colours):
+            cr.set_source_rgba(*colour)
+            cr.move_to(0, h)
+            for i, c in enumerate(counts):
+                cr.line_to(i / 255 * w, h - min(1.0, c / top) * h)
+            cr.line_to(w, h)
+            cr.close_path()
+            cr.fill()
 
 
 class PropertiesWindow(Gtk.Window):
-    """Two tabs: Image (pixels, format, camera) and File (path, size, dates)."""
+    """A summary with a thumbnail, then tabs: Image (pixels, colour,
+    histogram), Camera (when the photo has camera details) and File."""
 
-    def __init__(self, parent, image, page="image", pixbuf=None):
+    def __init__(self, parent, image, page="image", pixbuf=None, starred=False, views=0):
         super().__init__(
             transient_for=parent, modal=True, title="Properties",
-            default_width=480, default_height=540,
+            default_width=560, default_height=680,
         )
         self.add_css_class("dahlia-dialog")
         _close_on_escape(self)
+        self.parent_window = parent
         path = image.path
+        pb = pixbuf or image.pixbuf
+        details = _pil_details(path)
+        camera, where = _exif_rows(path)
+        self.copy_rows = []
+        try:
+            st = os.stat(path)
+        except OSError:
+            st = None
 
-        stack = Gtk.Stack(transition_type=Gtk.StackTransitionType.CROSSFADE)
+        stack = Gtk.Stack(transition_type=Gtk.StackTransitionType.CROSSFADE, vexpand=True)
         header = Gtk.HeaderBar()
         header.set_title_widget(Gtk.StackSwitcher(stack=stack))
+        copy_all = Gtk.Button(icon_name="edit-copy-symbolic", tooltip_text="Copy all details")
+        copy_all.connect("clicked", self._copy_all)
+        header.pack_start(copy_all)
         self.set_titlebar(header)
 
-        # ---- Image tab
-        pb = pixbuf or image.pixbuf
-        rows = [
-            ("Dimensions", f"{image.width} × {image.height} pixels"),
-            ("Megapixels", f"{image.width * image.height / 1e6:.1f} MP"),
-        ]
+        # ---- summary: thumbnail, name, one line of the essentials
+        summary = Gtk.Box(spacing=16, margin_top=16, margin_bottom=12, margin_start=20,
+                          margin_end=20)
+        if pb is not None:
+            thumb = Gtk.Picture.new_for_paintable(Gdk.Texture.new_for_pixbuf(_thumb(pb, 112)))
+            thumb.set_can_shrink(False)
+            thumb.add_css_class("properties-thumb")
+            thumb.set_valign(Gtk.Align.CENTER)
+            summary.append(thumb)
+        texts = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4, valign=Gtk.Align.CENTER,
+                        hexpand=True)
+        name = Gtk.Label(label=os.path.basename(path), xalign=0, wrap=True, wrap_mode=2)
+        name.add_css_class("title-3")
+        texts.append(name)
+        bits = [f"{image.width} × {image.height}"]
+        if st is not None:
+            bits.append(GLib.format_size(st.st_size))
+        bits.append(image.format_description.split(" — ")[0] if image.format_description
+                    else image.format_name.upper())
+        line = Gtk.Label(label="  ·  ".join(bits), xalign=0, wrap=True)
+        line.add_css_class("dim-label")
+        texts.append(line)
+        if starred:
+            star = Gtk.Label(label="★ Starred", xalign=0)
+            star.add_css_class("starred-note")
+            texts.append(star)
+        summary.append(texts)
+
+        # ---- Image
+        rows = [("Dimensions", f"{image.width} × {image.height} pixels"),
+                ("Megapixels", f"{image.width * image.height / 1e6:.1f} MP")]
         if image.width and image.height:
             r = Fraction(image.width, image.height).limit_denominator(32)
-            rows.append(("Aspect ratio", f"{r.numerator}:{r.denominator}"))
+            nick = _RATIOS.get((r.numerator, r.denominator))
+            rows.append(("Aspect ratio", f"{r.numerator}:{r.denominator}"
+                         + (f" ({nick})" if nick else "")))
+            dpi = details.get("dpi")
+            at = dpi or 300
+            wi, hi = image.width / at, image.height / at
+            rows.append(("Print size", f"{wi:.1f} × {hi:.1f} in  ({wi * 2.54:.1f} × "
+                         f"{hi * 2.54:.1f} cm) at {at} dpi"
+                         + ("" if dpi else ", good print quality")))
         rows.append(("Format", image.format_description or image.format_name.upper()))
         if image.mime_types:
             rows.append(("MIME type", image.mime_types[0]))
-        if pb is not None:
-            rows.append(("Transparency", "Yes" if pb.get_has_alpha() else "No"))
+        if details.get("mode"):
+            rows.append(("Colour", _MODES.get(details["mode"], details["mode"])))
+        elif pb is not None:
             rows.append(("Colour", f"{pb.get_n_channels()} channels, "
                                     f"{pb.get_bits_per_sample()} bits each"))
-        if image.animation is not None:
-            rows.append(("Animated", "Yes"))
+        if details.get("profile"):
+            rows.append(("Colour profile", details["profile"]))
+        if pb is not None:
+            rows.append(("Transparency", "Yes" if pb.get_has_alpha() else "No"))
+        if details.get("frames"):
+            count, secs = details["frames"]
+            rows.append(("Animation", f"{count} frames, {secs:.1f} s per loop"))
+        elif image.animation is not None:
+            rows.append(("Animation", "Yes"))
+        if details.get("orientation") in _ORIENTATION:
+            rows.append(("Orientation", _ORIENTATION[details["orientation"]]
+                         + " (as the camera saved it; shown upright)"))
         if image.scalable:
-            rows.append(("Vector", "Yes — rendered to fit the screen"))
+            rows.append(("Vector", "Yes, drawn sharp at any size"))
         if image.decoder and image.decoder != "GdkPixbuf":
             rows.append(("Read with", image.decoder))
-        camera = _exif_rows(path)
-        if camera:
-            rows.append(None)
-            rows.extend(camera)
-        stack.add_titled(self._grid(rows), "image", "Image")
+        image_page = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+        image_page.append(self._grid(rows))
+        hist = Histogram(pb)
+        if hist.levels:
+            label = Gtk.Label(label="Levels", xalign=0, margin_start=22)
+            label.add_css_class("heading")
+            hist.set_margin_start(22)
+            hist.set_margin_end(22)
+            hist.set_margin_bottom(18)
+            hist.set_margin_top(6)
+            image_page.append(label)
+            image_page.append(hist)
+        stack.add_titled(self._scroll(image_page), "image", "Image")
+        self.copy_rows += rows
 
-        # ---- File tab
+        # ---- Camera
+        if camera:
+            cam_page = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+            cam_page.append(self._grid(camera))
+            if where:
+                lat, lon = where
+                url = f"https://www.openstreetmap.org/?mlat={lat:.6f}&mlon={lon:.6f}#map=15/{lat:.6f}/{lon:.6f}"
+                button = Gtk.Button(label="Show on a Map", halign=Gtk.Align.END,
+                                    margin_end=22, margin_bottom=18)
+                button.connect("clicked", lambda *_: Gtk.UriLauncher.new(url).launch(self, None, None))
+                cam_page.append(button)
+            stack.add_titled(self._scroll(cam_page), "camera", "Camera")
+            self.copy_rows += [None] + camera
+
+        # ---- File
         frows = [("Name", os.path.basename(path)), ("Folder", os.path.dirname(path))]
-        try:
-            st = os.stat(path)
+        ctype, _ = Gio.content_type_guess(path, None)
+        if ctype:
+            frows.append(("Type", Gio.content_type_get_description(ctype)))
+        if st is not None:
             frows.append(("Size", f"{GLib.format_size(st.st_size)} ({st.st_size:,} bytes)"))
+            try:
+                info = Gio.File.new_for_path(path).query_info("time::created", 0, None)
+                created = info.get_attribute_uint64("time::created")
+                if created:
+                    frows.append(("Created", _fmt_time(created)))
+            except GLib.Error:
+                pass
             frows.append(("Modified", _fmt_time(st.st_mtime)))
-            frows.append(("Accessed", _fmt_time(st.st_atime)))
+            frows.append(("Last opened", _fmt_time(st.st_atime)))
             try:
                 owner = pwd.getpwuid(st.st_uid).pw_name
             except KeyError:
                 owner = str(st.st_uid)
             frows.append(("Owner", owner))
-            frows.append(("Permissions", stat.filemode(st.st_mode)))
-        except OSError as e:
-            frows.append(("Error", e.strerror or str(e)))
-        ctype, _ = Gio.content_type_guess(path, None)
-        if ctype:
-            frows.append(("Type", Gio.content_type_get_description(ctype)))
+            frows.append(("Permissions", stat.filemode(st.st_mode)
+                          + ("" if os.access(path, os.W_OK) else "  (read-only for you)")))
+        frows.append(("Starred", "Yes" if starred else "No"))
+        if views:
+            frows.append(("Viewed", f"{views} time{'s' if views != 1 else ''} in {APP_NAME}"))
         files_page = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
         files_page.append(self._grid(frows))
-        open_btn = Gtk.Button(label="Show in Folder", halign=Gtk.Align.END,
-                              margin_end=18, margin_bottom=18)
-        open_btn.connect("clicked", lambda *_: parent.activate_action("win.show-in-folder"))
-        files_page.append(open_btn)
-        stack.add_titled(files_page, "file", "File")
+        self.copy_rows += [None] + frows
 
-        stack.set_visible_child_name(page)
-        self.set_child(stack)
+        # SHA-256 on request: reading a big file takes a moment
+        self.sum_label = Gtk.Label(label="", xalign=0, selectable=True, wrap=True, wrap_mode=2,
+                                   margin_start=22, margin_end=22)
+        self.sum_label.add_css_class("monospace")
+        self.sum_label.add_css_class("caption")
+        buttons = Gtk.Box(spacing=8, halign=Gtk.Align.END, margin_end=22, margin_bottom=18,
+                          margin_top=6)
+        checksum = Gtk.Button(label="SHA-256 Checksum")
+        checksum.connect("clicked", lambda b: self._checksum(b, path))
+        folder = Gtk.Button(label="Show in Folder")
+        folder.connect("clicked", lambda *_: parent.activate_action("win.show-in-folder"))
+        buttons.append(checksum)
+        buttons.append(folder)
+        files_page.append(self.sum_label)
+        files_page.append(buttons)
+        stack.add_titled(self._scroll(files_page), "file", "File")
+
+        layout = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+        layout.append(summary)
+        layout.append(Gtk.Separator())
+        layout.append(stack)
+        stack.set_visible_child_name(page if stack.get_child_by_name(page) else "image")
+        self.set_child(layout)
         # don't start with the first value selected
         self.connect("map", lambda *_: GLib.idle_add(lambda: self.set_focus(None) and False))
+
+    def _checksum(self, button, path):
+        button.set_sensitive(False)
+        self.sum_label.set_label("Working it out…")
+
+        def work():
+            import hashlib
+            h = hashlib.sha256()
+            try:
+                with open(path, "rb") as fh:
+                    for block in iter(lambda: fh.read(1 << 20), b""):
+                        h.update(block)
+                result = h.hexdigest()
+            except OSError as e:
+                result = f"Couldn’t read the file: {e.strerror or e}"
+            GLib.idle_add(lambda: self.sum_label.set_label(f"SHA-256  {result}") and False)
+
+        import threading
+        threading.Thread(target=work, daemon=True).start()
+
+    def _copy_all(self, *_):
+        name = self.get_title()
+        lines = [name] if name else []
+        for row in self.copy_rows:
+            lines.append("" if row is None else f"{row[0]}: {row[1]}")
+        text = "\n".join(lines).strip()
+        self.get_clipboard().set_content(Gdk.ContentProvider.new_for_value(text))
+        if hasattr(self.parent_window, "show_toast"):
+            self.parent_window.show_toast("Details copied")
+
+    @staticmethod
+    def _scroll(child):
+        scroller = Gtk.ScrolledWindow(vexpand=True, hscrollbar_policy=Gtk.PolicyType.NEVER)
+        scroller.set_child(child)
+        return scroller
 
     @staticmethod
     def _grid(rows):
         grid = Gtk.Grid(column_spacing=18, row_spacing=10, margin_top=18,
-                        margin_bottom=18, margin_start=22, margin_end=22)
+                        margin_bottom=12, margin_start=22, margin_end=22)
         for i, row in enumerate(rows):
             if row is None:
                 grid.attach(Gtk.Separator(margin_top=6, margin_bottom=6), 0, i, 2, 1)
@@ -177,9 +460,86 @@ class PropertiesWindow(Gtk.Window):
                           wrap_mode=2, hexpand=True, max_width_chars=40)
             grid.attach(k, 0, i, 1, 1)
             grid.attach(v, 1, i, 1, 1)
-        scroller = Gtk.ScrolledWindow(vexpand=True, hscrollbar_policy=Gtk.PolicyType.NEVER)
-        scroller.set_child(grid)
-        return scroller
+        return grid
+
+
+def _thumb(pb, edge):
+    w, h = pb.get_width(), pb.get_height()
+    scale = min(edge / w, edge / h, 1.0)
+    return pb.scale_simple(max(1, round(w * scale)), max(1, round(h * scale)), 2)
+
+
+class RenameWindow(Gtk.Window):
+    """A small box to rename the image. RENAME(new_name) does the work and
+    returns an error message, or None when it worked (the box then closes)."""
+
+    def __init__(self, parent, path, rename):
+        super().__init__(transient_for=parent, modal=True, title="Rename",
+                         default_width=440, resizable=False)
+        self.add_css_class("dahlia-dialog")
+        _close_on_escape(self)
+        self._rename = rename
+        self._old = os.path.basename(path)
+        self._old_ext = os.path.splitext(self._old)[1].lower()
+
+        header = Gtk.HeaderBar(show_title_buttons=False)
+        cancel = Gtk.Button(label="Cancel")
+        cancel.connect("clicked", lambda *_: self.close())
+        self.ok = Gtk.Button(label="Rename")
+        self.ok.add_css_class("suggested-action")
+        self.ok.connect("clicked", self._on_ok)
+        header.pack_start(cancel)
+        header.pack_end(self.ok)
+        self.set_titlebar(header)
+
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8, margin_top=18,
+                      margin_bottom=18, margin_start=18, margin_end=18)
+        self.entry = Gtk.Entry(text=self._old, activates_default=True)
+        self.entry.connect("changed", self._on_changed)
+        self.entry.connect("activate", self._on_ok)
+        self.note = Gtk.Label(xalign=0, wrap=True)
+        self.note.add_css_class("caption")
+        box.append(self.entry)
+        box.append(self.note)
+        self.set_child(box)
+        self.set_default_widget(self.ok)
+        # the name selected without its extension, as Files does
+        stem = len(os.path.splitext(self._old)[0])
+        self.connect("map", lambda *_: GLib.idle_add(self._select, stem))
+        self._on_changed(self.entry)
+
+    def _select(self, stem):
+        self.entry.grab_focus()
+        self.entry.select_region(0, stem)
+        return False
+
+    def _on_changed(self, entry):
+        name = entry.get_text().strip()
+        problem = None
+        if not name:
+            problem = "Type a name."
+        elif "/" in name or name in (".", ".."):
+            problem = "A name can’t contain “/”."
+        self.ok.set_sensitive(problem is None and name != self._old)
+        self.note.remove_css_class("error")
+        if problem:
+            self.note.set_label(problem)
+            self.note.add_css_class("error")
+        elif os.path.splitext(name)[1].lower() != self._old_ext:
+            self.note.set_label("Changing the extension doesn’t convert the picture. "
+                                "Use Convert To in the right-click menu for that.")
+        else:
+            self.note.set_label("")
+
+    def _on_ok(self, *_):
+        if not self.ok.get_sensitive():
+            return
+        error = self._rename(self.entry.get_text().strip())
+        if error:
+            self.note.set_label(error)
+            self.note.add_css_class("error")
+        else:
+            self.close()
 
 
 # (keys, what it does). Keys use GTK accelerator syntax; "mouse:" entries are plain text.
@@ -202,7 +562,7 @@ SHORTCUT_GROUPS = [
         ("F11", "Fullscreen on / off"),
         ("g", "All images in the folder (grid)"),
         ("F5", "Slideshow"),
-        ("Escape", "Leave fullscreen or slideshow"),
+        ("Escape", "Leave slideshow or fullscreen; otherwise close the window"),
     ]),
     ("Image", [
         ("s", "Pin as Important (gold ★)"),
@@ -212,6 +572,9 @@ SHORTCUT_GROUPS = [
         ("v", "Flip vertically"),
         ("<Ctrl>i", "Image properties"),
         ("<Alt>Return", "File properties"),
+        ("mouse:Right-click", "The image’s menu: rename, convert, copy…"),
+        ("Menu <Shift>F10", "The image’s menu, from the keyboard"),
+        ("F2", "Rename"),
     ]),
     ("File", [
         ("<Ctrl>o", "Open"),
@@ -268,7 +631,7 @@ class SettingsWindow(Gtk.Window):
 
     PAGES = [("viewing", "Viewing"), ("windows", "Windows & Files"),
              ("pinned", "Pinned & Recent"), ("desktop", "Desktop"),
-             ("shortcuts", "Keyboard Shortcuts")]
+             ("shortcuts", "Keyboard Shortcuts"), ("about", "About")]
 
     def __init__(self, parent, settings, recent, pins, page="viewing"):
         super().__init__(transient_for=parent, modal=True, title="Settings",
@@ -283,7 +646,7 @@ class SettingsWindow(Gtk.Window):
         self.stack = Gtk.Stack(transition_type=Gtk.StackTransitionType.CROSSFADE, hexpand=True)
         builders = {"viewing": self._viewing_page, "windows": self._windows_page,
                     "pinned": self._pinned_page, "desktop": self._desktop_page,
-                    "shortcuts": self._shortcuts_page}
+                    "shortcuts": self._shortcuts_page, "about": self._about_page}
         for name, title in self.PAGES:
             self.stack.add_titled(builders[name](), name, title)
         sidebar = Gtk.StackSidebar(stack=self.stack)
@@ -585,6 +948,114 @@ class SettingsWindow(Gtk.Window):
         make_default_viewer()
         self._update_default()
 
+    # --------------------------------------------------------------- about
+
+    def _about_page(self):
+        import platform
+        import shutil
+
+        top = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4, margin_top=18,
+                      halign=Gtk.Align.CENTER)
+        top.append(Gtk.Image(icon_name=APP_ID, pixel_size=96))
+        title = Gtk.Label(label=APP_NAME, margin_top=6)
+        title.add_css_class("title-1")
+        top.append(title)
+        version = Gtk.Label(label=f"Version {VERSION}")
+        version.add_css_class("dim-label")
+        top.append(version)
+        tag = Gtk.Label(label="A minimalist image viewer: the picture first, everything else "
+                              "out of the way.", wrap=True, justify=Gtk.Justification.CENTER,
+                        margin_top=8, max_width_chars=50)
+        top.append(tag)
+        links = Gtk.Box(spacing=6, halign=Gtk.Align.CENTER, margin_top=10)
+        for label, url in (("Website and guide", f"{REPO_URL}#readme"),
+                           ("Source code", REPO_URL),
+                           ("Report a problem", f"{REPO_URL}/issues")):
+            links.append(Gtk.LinkButton(uri=url, label=label))
+        top.append(links)
+
+        # what it is built with, and what this machine has for the extra formats
+        try:
+            from PIL import __version__ as pillow
+        except Exception:
+            pillow = None
+        os_name = ""
+        try:
+            with open("/etc/os-release") as fh:
+                os_name = next((ln.split("=", 1)[1].strip().strip('"') for ln in fh
+                                if ln.startswith("PRETTY_NAME=")), "")
+        except OSError:
+            pass
+        session = os.environ.get("XDG_SESSION_TYPE", "")
+        gtk = f"{Gtk.get_major_version()}.{Gtk.get_minor_version()}.{Gtk.get_micro_version()}"
+        built = [
+            ("Language", f"Python {platform.python_version()}"),
+            ("Interface", f"GTK {gtk} with PyGObject {gi.__version__}"),
+            ("Image decoding", "GdkPixbuf, plus Dahlia’s own readers for Photoshop, GIMP and "
+                               "design-app files"),
+            ("Pillow", pillow or "not installed (sudo apt install python3-pil)"),
+            ("Top bar", "a GNOME Shell extension (GJS)"),
+            ("System", ", ".join(x for x in (os_name, session.upper() if session else "") if x)
+             or "unknown"),
+        ]
+        tools = [
+            ("ffmpeg", "ffmpeg", "JPEG XL, OpenEXR, HDR", "ffmpeg"),
+            ("Poppler", "pdftoppm", "Illustrator, PDF", "poppler-utils"),
+            ("Ghostscript", "gs", "EPS, PostScript", "ghostscript"),
+            ("LibreOffice", "soffice", "CorelDRAW, Visio, Publisher, EMF", "libreoffice-draw"),
+        ]
+        tool_rows = []
+        for name, exe, what, pkg in tools:
+            found = shutil.which(exe) is not None
+            tool_rows.append((name, (f"Installed: opens {what}" if found
+                                     else f"Not installed: needed for {what} "
+                                          f"(sudo apt install {pkg})")))
+
+        home = GLib.get_home_dir()
+
+        def tilde(path):
+            return path.replace(home, "~", 1)
+
+        places = [
+            ("Settings", os.path.join(GLib.get_user_config_dir(), "dahlia")),
+            ("Stars and history", os.path.join(GLib.get_user_state_dir(), "dahlia")),
+            ("The app itself", os.path.dirname(PACKAGE_DIR)),
+        ]
+        self._about_text = "\n".join(
+            [f"{APP_NAME} {VERSION} ({APP_ID})"] + [f"{k}: {v}" for k, v in built + tool_rows])
+
+        def info_list(rows):
+            return self._list(*[self._row(k, None, Gtk.Label(label=v, xalign=1, wrap=True,
+                                                               max_width_chars=44,
+                                                               selectable=True))
+                                for k, v in rows])
+
+        def open_button(path):
+            button = Gtk.Button(icon_name="folder-open-symbolic", tooltip_text="Open in Files")
+            button.add_css_class("flat")
+            button.connect("clicked", lambda *_: Gtk.FileLauncher.new(
+                Gio.File.new_for_path(path)).launch(self, None, None))
+            button.set_sensitive(os.path.isdir(path))
+            return button
+
+        copy = Gtk.Button(label="Copy Version Details", halign=Gtk.Align.END, margin_top=12)
+        copy.connect("clicked", self._copy_about)
+        return self._page(
+            top,
+            self._heading("Built with"),
+            info_list(built),
+            self._heading("Extra formats on this computer"),
+            info_list(tool_rows),
+            self._heading("Where things are"),
+            self._list(*[self._row(k, tilde(v), open_button(v)) for k, v in places]),
+            copy,
+        )
+
+    def _copy_about(self, button):
+        self.get_clipboard().set_content(Gdk.ContentProvider.new_for_value(self._about_text))
+        button.set_label("Copied")
+        GLib.timeout_add(1500, lambda: button.set_label("Copy Version Details") and False)
+
     # ----------------------------------------------------------- shortcuts
 
     def _shortcuts_page(self):
@@ -618,16 +1089,3 @@ class SettingsWindow(Gtk.Window):
         scroller = Gtk.ScrolledWindow(vexpand=True, hscrollbar_policy=Gtk.PolicyType.NEVER)
         scroller.set_child(grid)
         return scroller
-
-
-def about_dialog(parent):
-    return Gtk.AboutDialog(
-        transient_for=parent,
-        modal=True,
-        program_name=APP_NAME,
-        logo_icon_name=APP_ID,
-        version=VERSION,
-        comments="A minimalist image viewer.\nThe image first; everything else out of the way.",
-        license_type=Gtk.License.MIT_X11,
-        copyright=f"© 2026 {APP_NAME} contributors",
-    )

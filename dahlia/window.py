@@ -15,7 +15,7 @@ from gi.repository import Gdk, GdkPixbuf, Gio, GLib, GObject, Graphene, Gtk, Pan
 from . import APP_NAME  # noqa: E402
 from .canvas import WHEEL_STEP, ImageCanvas  # noqa: E402
 from . import jpegtools, trash  # noqa: E402
-from .dialogs import PropertiesWindow  # noqa: E402
+from .dialogs import PropertiesWindow, RenameWindow  # noqa: E402
 from .grid import FolderGrid  # noqa: E402
 from .loader import ALL_EXTENSIONS, MIME_TYPES, WRITABLE_FORMATS, ImageLoader, list_images  # noqa: E402
 
@@ -35,8 +35,12 @@ KEYMAP = {
     "r": "rotate-right", "R": "rotate-left", "h": "flip-h", "v": "flip-v",
     "Delete": "trash", "KP_Delete": "trash",
     "F1": "app.shortcuts", "question": "app.shortcuts",
-    "s": "pin", "g": "grid",
+    "s": "pin", "g": "grid", "F2": "rename", "Menu": "context-menu",
 }
+
+# Convert To: (GdkPixbuf writer, menu label, extension for the copy)
+CONVERT_FORMATS = [("png", "PNG", "png"), ("jpeg", "JPEG", "jpg"), ("webp", "WebP", "webp"),
+                   ("tiff", "TIFF", "tiff"), ("bmp", "BMP", "bmp")]
 
 
 class DahliaWindow(Gtk.ApplicationWindow):
@@ -202,6 +206,13 @@ class DahliaWindow(Gtk.ApplicationWindow):
         side.connect("pressed", self._on_side_button)
         self.overlay.add_controller(side)
 
+        # Right-click: the image's own menu (made fresh each time it opens).
+        self.context_menu = None
+        right = Gtk.GestureClick(button=Gdk.BUTTON_SECONDARY)
+        right.connect("pressed", lambda g, _n, x, y: (
+            g.set_state(Gtk.EventSequenceState.CLAIMED), self.show_context_menu(x, y)))
+        self.canvas.add_controller(right)
+
         # Drag and drop an image (or a folder) onto the window.
         drop = Gtk.DropTarget.new(Gdk.FileList, Gdk.DragAction.COPY)
         drop.connect("drop", self._on_drop)
@@ -278,14 +289,63 @@ class DahliaWindow(Gtk.ApplicationWindow):
             gesture.set_state(Gtk.EventSequenceState.CLAIMED)
             self._activity()
 
-    def _watch_menus(self):
+    def _watch_menus(self, root=None):
+        """Follow every popover under ROOT (default: the menu bar): menus keep
+        the bars up, and their submenus close when the pointer leaves."""
         def walk(w):
             while w is not None:
-                if isinstance(w, Gtk.Popover):
-                    w.connect("notify::visible", lambda *_: self._write_state())
+                if isinstance(w, Gtk.Popover) and not getattr(w, "_dahlia_watched", False):
+                    w._dahlia_watched = True
+                    w.connect("notify::visible", self._on_menu_visible)
                 walk(w.get_first_child())
                 w = w.get_next_sibling()
-        walk(self.menubar.get_first_child())
+        walk((root or self.menubar).get_first_child())
+
+    def _on_menu_visible(self, popover, _param):
+        self._write_state()
+        if not popover.get_visible():
+            return
+        parent = popover.get_parent()
+        while parent is not None and not isinstance(parent, Gtk.Popover):
+            parent = parent.get_parent()
+        if parent is not None:                # a submenu (File ▸ Open Recent …)
+            self._autoclose_submenu(popover, parent)
+
+    def _autoclose_submenu(self, sub, menu):
+        """GTK leaves a submenu (File ▸ Open Recent …) open until another
+        submenu is hovered. Close it once the pointer has been off both it and
+        the item that opened it for a moment: long enough to move diagonally
+        into the submenu. While a submenu is open it holds the pointer grab,
+        so enter / leave events can't be trusted: ask where the pointer is."""
+        seat = self.get_display().get_default_seat()
+        pointer = seat.get_pointer() if seat is not None else None
+        if pointer is None:
+            return
+        item = sub.get_parent()
+        away = [0]
+
+        def on_item_or_submenu():
+            surface, x, y = pointer.get_surface_at_position()
+            if surface is not None and surface == sub.get_surface():
+                return True
+            if surface is not None and surface == menu.get_surface():
+                tx, ty = menu.get_surface_transform()
+                ok, pt = menu.compute_point(item, Graphene.Point().init(x - tx, y - ty))
+                return ok and item.contains(pt.x, pt.y)
+            return False
+
+        def tick():
+            if not sub.get_visible():
+                return False
+            away[0] = 0 if on_item_or_submenu() else away[0] + 1
+            if away[0] >= 2:                  # about a quarter of a second
+                # Hidden, not popdown(): that would close the whole menu. This
+                # is how GTK closes a submenu when it switches to another one.
+                sub.set_visible(False)
+                return False
+            return True
+
+        GLib.timeout_add(140, tick)
 
     def _track_hover(self, widget):
         """While the pointer rests on a bar, the bars stay up."""
@@ -303,7 +363,134 @@ class DahliaWindow(Gtk.ApplicationWindow):
                     return True
                 w = w.get_next_sibling()
             return False
-        return walk(self.menubar.get_first_child())
+        return (walk(self.menubar.get_first_child())
+                or (getattr(self, "context_menu", None) is not None
+                    and self.context_menu.get_visible()))
+
+    # ===================================================== right-click menu
+
+    def _context_model(self):
+        """The right-click menu, built fresh so it fits the image shown."""
+        has = self.image is not None and not self.image.error
+        path = self.current_path
+        menu = Gio.Menu()
+
+        def section(*items):
+            sec = Gio.Menu()
+            for item in items:
+                if isinstance(item, Gio.MenuItem):
+                    sec.append_item(item)
+                    continue
+                label, action, accel = item
+                entry = Gio.MenuItem.new(label, action)
+                if accel:
+                    entry.set_attribute_value("accel", GLib.Variant.new_string(accel))
+                sec.append_item(entry)
+            menu.append_section(None, sec)
+
+        if path is None:
+            section(("_Open…", "win.open", "<Ctrl>o"))
+            return menu
+        section(("Open _With…", "win.open-with", None),
+                ("Show in _Folder", "win.show-in-folder", None))
+        section(("_Copy Image", "win.copy", "<Ctrl>c"),
+                ("Copy _Path", "win.copy-path", "<Ctrl><Shift>c"))
+        convert = Gio.Menu()
+        current = (self.image.format_name or "").lower() if has else ""
+        for writer, label, ext in CONVERT_FORMATS:
+            if writer in WRITABLE_FORMATS and current not in (writer, ext):
+                item = Gio.MenuItem.new(label, None)
+                item.set_action_and_target_value("win.convert", GLib.Variant.new_string(writer))
+                convert.append_item(item)
+        convert_item = Gio.MenuItem.new_submenu("Con_vert To", convert)
+        section(("_Rename…", "win.rename", "F2"), convert_item)
+        pinned = path in self.pins
+        # (win.toggle-star, not the checkbox-style win.pin, which would leave
+        # a checkbox gap down the whole menu)
+        section(("Remove _Star" if pinned else "_Star as Important", "win.toggle-star", "s"),
+                ("Rotate _Left", "win.rotate-left", "<Shift>r"),
+                ("Rotate _Right", "win.rotate-right", "r"),
+                ("Set as _Wallpaper", "win.wallpaper", None))
+        section(("Move to _Trash", "win.trash", "Delete"))
+        section(("_Properties", "win.image-properties", "<Ctrl>i"))
+        return menu
+
+    def show_context_menu(self, x=None, y=None):
+        """At the pointer (or, from the keyboard, the middle of the picture)."""
+        if self.grid.get_visible():
+            return
+        if x is None:
+            x, y = self.canvas.get_width() / 2, self.canvas.get_height() / 2
+        if self.context_menu is not None:
+            self.context_menu.unparent()
+        # A new popover each time: one reused with a new model keeps the
+        # height of its first contents, and scrolls instead of growing.
+        menu = Gtk.PopoverMenu.new_from_model_full(self._context_model(),
+                                                   Gtk.PopoverMenuFlags.NESTED)
+        menu.set_has_arrow(False)
+        menu.set_halign(Gtk.Align.START)
+        menu.set_parent(self.canvas)
+        menu.connect("notify::visible", self._on_menu_visible)
+        self._watch_menus(menu)
+        rect = Gdk.Rectangle()
+        rect.x, rect.y, rect.width, rect.height = int(x), int(y), 1, 1
+        menu.set_pointing_to(rect)
+        self.context_menu = menu
+        menu.popup()
+        self._activity()
+
+    # =============================================== rename and convert
+
+    def on_rename(self):
+        path = self.current_path
+        if path is None:
+            return
+        RenameWindow(self, path, lambda name: self._rename(path, name)).present()
+
+    def _rename(self, path, name):
+        """Rename PATH to NAME in the same folder. Returns an error, or None."""
+        new = os.path.join(os.path.dirname(path), name)
+        if os.path.lexists(new):
+            return f"There’s already a file called “{name}” here."
+        try:
+            os.rename(path, new)
+        except OSError as e:
+            return f"Couldn’t rename it: {e.strerror or e}"
+        self.loader.invalidate(path)
+        self.pins.rename(path, new)
+        self.recent.rename(path, new)
+        if path in self.files:
+            self.files[self.files.index(path)] = new
+        if self.image is not None and self.image.path == path:
+            self.image.path = new
+        self._want = new
+        self._update_ui()
+        self._write_state()
+        self._publish_open()
+        self.show_toast(f"Renamed to “{name}”", 1800)
+        return None
+
+    def on_convert(self, writer):
+        """Save a copy in another format next to the original (as shown,
+        turns included), then offer to open it."""
+        pb, path = self.display_pixbuf, self.current_path
+        if pb is None or path is None:
+            return
+        ext = next(e for w, _l, e in CONVERT_FORMATS if w == writer)
+        label = next(lab for w, lab, _e in CONVERT_FORMATS if w == writer)
+        folder, stem = os.path.dirname(path), os.path.splitext(os.path.basename(path))[0]
+        target, n = os.path.join(folder, f"{stem}.{ext}"), 2
+        while os.path.lexists(target):
+            target = os.path.join(folder, f"{stem} ({n}).{ext}")
+            n += 1
+        try:
+            self._save_pixbuf(pb, target)
+        except (GLib.Error, ValueError, OSError) as e:
+            self.show_toast(f"Couldn’t convert: {getattr(e, 'message', None) or e}", 3500)
+            return
+        note = " (first frame)" if self.image.animation is not None else ""
+        self.show_toast(f"Saved a {label} copy{note}: “{os.path.basename(target)}”", 5000,
+                        action=lambda: self.open_path(target), action_label="Open")
 
     # =========================================================== settings
 
@@ -456,6 +643,8 @@ class DahliaWindow(Gtk.ApplicationWindow):
             "first": lambda: self.go_to(0), "last": lambda: self.go_to(len(self.files) - 1),
             "image-properties": lambda: self.show_properties("image"),
             "file-properties": lambda: self.show_properties("file"),
+            "rename": self.on_rename, "context-menu": self.show_context_menu,
+            "toggle-star": self.toggle_pin,
         }
         for name, fn in simple.items():
             action = Gio.SimpleAction.new(name, None)
@@ -471,6 +660,9 @@ class DahliaWindow(Gtk.ApplicationWindow):
         clear_recent = Gio.SimpleAction.new("clear-recent", None)
         clear_recent.connect("activate", lambda *_: self.recent.clear())
         self.add_action(clear_recent)
+        convert = Gio.SimpleAction.new("convert", GLib.VariantType.new("s"))
+        convert.connect("activate", lambda _a, p: self.on_convert(p.get_string()))
+        self.add_action(convert)
         none = Gio.SimpleAction.new("recent-none", None)
         none.set_enabled(False)
         self.add_action(none)
@@ -492,7 +684,7 @@ class DahliaWindow(Gtk.ApplicationWindow):
         static = has and self.image.animation is None
         for name in ("prev", "next", "first", "last", "slideshow"):
             self._enable(name, many)
-        for name in ("save-as", "print", "wallpaper", "copy", "image-properties",
+        for name in ("save-as", "print", "wallpaper", "copy", "image-properties", "convert",
                      "zoom-in", "zoom-out", "zoom-fit", "zoom-100", "zoom-toggle"):
             self._enable(name, has)
         for name in ("rotate-left", "rotate-right", "flip-h", "flip-v"):
@@ -500,7 +692,7 @@ class DahliaWindow(Gtk.ApplicationWindow):
         self._enable("save", has and self.edited is not None)
         current = self.current_path
         for name in ("show-in-folder", "open-with", "trash", "copy-path", "file-properties",
-                     "pin"):
+                     "pin", "rename", "toggle-star"):
             self._enable(name, current is not None)
         self._update_star()
 
@@ -696,6 +888,9 @@ class DahliaWindow(Gtk.ApplicationWindow):
         event = ctrl.get_current_event()
         if event is not None and event.get_surface() != self.get_surface():
             return False                  # a menu or popover has the keyboard
+        if Gdk.keyval_name(keyval) == "F10" and state & Gdk.ModifierType.SHIFT_MASK:
+            self.show_context_menu()
+            return True
         if Gdk.keyval_name(keyval) in ("F10", "Alt_L", "Alt_R"):
             self._activity()              # bring the menus back for the keyboard
             return False
@@ -719,7 +914,8 @@ class DahliaWindow(Gtk.ApplicationWindow):
             if self.is_fullscreen():
                 self.unfullscreen()
                 return True
-            return False
+            self.close()                  # this window only; others stay open
+            return True
         action = KEYMAP.get(name)
         if action is None:
             return False
@@ -896,7 +1092,9 @@ class DahliaWindow(Gtk.ApplicationWindow):
     def show_properties(self, page):
         if self.image is None:
             return
-        PropertiesWindow(self, self.image, page, self.display_pixbuf).present()
+        path = self.image.path
+        PropertiesWindow(self, self.image, page, self.display_pixbuf,
+                         starred=path in self.pins, views=self.recent.count(path)).present()
 
     # ============================================================= file ops
 
@@ -1178,6 +1376,8 @@ class DahliaWindow(Gtk.ApplicationWindow):
             "top_visible": self.top_visible,
             "canvas_origin": self._canvas_origin(),
             "menu_open": self._menu_open(),
+            "menus_open": len(self.open_popovers()),
+            "menus_open": len(self.open_popovers()),
             "fullscreen": self.is_fullscreen(),
             "fullscreen_toggles": self._fullscreen_toggles,
             "maximized": self.is_maximized(),
@@ -1218,6 +1418,9 @@ class DahliaWindow(Gtk.ApplicationWindow):
                 walk(w.get_first_child())
                 w = w.get_next_sibling()
         walk(self.menubar.get_first_child())
+        if self.context_menu is not None and self.context_menu.get_visible():
+            found.append(self.context_menu)
+            walk(self.context_menu.get_first_child())
         return found
 
 

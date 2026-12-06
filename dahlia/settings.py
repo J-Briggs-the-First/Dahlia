@@ -179,6 +179,15 @@ class RecentImages:
         self._items.clear()
         self._changed()
 
+    def rename(self, old, new):
+        """A file was renamed: keep its view count."""
+        if old in self._items:
+            self._items[new] = self._items.pop(old)
+            self._changed()
+
+    def count(self, path):
+        return self._items.get(path, {}).get("count", 0)
+
     def connect(self, fn):
         self._listeners.append(fn)
 
@@ -228,6 +237,12 @@ class PinnedImages:
     def toggle(self, path):
         self.set(path, path not in self._items)
         return path in self._items
+
+    def rename(self, old, new):
+        """A file was renamed: it stays starred."""
+        if old in self._items:
+            self._items[new] = self._items.pop(old)
+            self._changed()
 
     def list(self):
         """Newest pin first; files that no longer exist are skipped."""

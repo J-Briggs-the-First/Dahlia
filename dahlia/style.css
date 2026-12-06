@@ -167,3 +167,19 @@ window.dahlia-settings .mouse-key {
   color: rgba(255, 255, 255, 0.7);
   font-size: smaller;
 }
+
+/* Properties */
+window.dahlia-dialog .properties-thumb {
+  border-radius: 6px;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.35);
+}
+window.dahlia-dialog .starred-note {
+  color: @accent;
+}
+window.dahlia-dialog .histogram {
+  background-color: rgba(0, 0, 0, 0.35);
+  border-radius: 6px;
+}
+window.dahlia-dialog .error {
+  color: #e66;
+}

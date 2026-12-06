@@ -283,7 +283,11 @@ _HEADLESS_IDS = __import__("itertools").count()
 class Headless:
     """Dahlia inside a private Xvfb display and D-Bus session."""
 
-    def __init__(self, image, size=(1600, 900), settings=None):
+    def __init__(self, image, size=(1600, 900), settings=None, wm=False):
+        """WM: run GNOME Shell as the window manager (as on an X11 desktop),
+        for behaviour that needs one: focus, menus and submenus."""
+        self.wm = wm and shutil.which("gnome-shell") and shutil.which("dbus-run-session")
+        self.shell = None
         self.tmp = tempfile.mkdtemp(prefix="dahlia-dev-")
         self.state_file = os.path.join(self.tmp, "state.json")
         self.shot_file = os.path.join(self.tmp, "shot.png")
@@ -307,6 +311,8 @@ class Headless:
                                       "-nolisten", "tcp"],
                                      stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         time.sleep(0.8)
+        if self.wm:
+            self._start_shell()
         self.env = dict(os.environ, DISPLAY=self.display, GDK_BACKEND="x11",
                         DAHLIA_APP_ID_SUFFIX=f".Test{os.getpid()}x{next(_HEADLESS_IDS)}",
                         DAHLIA_STATE_FILE=self.state_file,
@@ -321,9 +327,10 @@ class Headless:
             env=self.env, stdout=self.log, stderr=subprocess.STDOUT, start_new_session=True)
         self.wait_for(lambda s: s.get("loaded"), 15, "first image to load")
         self.window = self._find_window()
-        # no window manager here to maximise it, so fill the display ourselves
-        subprocess.run(["xdotool", "windowsize", "--sync", self.window, str(w), str(h)],
-                       env=self.env, capture_output=True)
+        if not self.wm:
+            # no window manager here to maximise it, so fill the display ourselves
+            subprocess.run(["xdotool", "windowsize", "--sync", self.window, str(w), str(h)],
+                           env=self.env, capture_output=True)
         time.sleep(0.3)
         return self
 
@@ -332,8 +339,42 @@ class Headless:
             os.killpg(self.app.pid, signal.SIGTERM)
         except ProcessLookupError:
             pass
+        if self.shell is not None:
+            self._stop_shell()
         self.xvfb.terminate()
         self.log.close()
+        shutil.rmtree(self.tmp, ignore_errors=True)
+
+    def _start_shell(self):
+        """GNOME Shell as the X11 window manager, with its own D-Bus session and
+        a throwaway home (your desktop and settings are not touched)."""
+        home = os.path.join(self.tmp, "shell-home")
+        os.makedirs(home)
+        self.shell_runtime = tempfile.mkdtemp(prefix="dsh-", dir="/tmp")
+        os.chmod(self.shell_runtime, 0o700)
+        env = {"PATH": os.environ.get("PATH", ""), "HOME": home, "DISPLAY": self.display,
+               "XDG_RUNTIME_DIR": self.shell_runtime, "LANG": os.environ.get("LANG", "C.UTF-8")}
+        self.shell = subprocess.Popen(
+            ["dbus-run-session", "--", "gnome-shell", "--x11", "--replace"], env=env,
+            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+        time.sleep(6)                     # until it has taken over the display
+        # it starts in the overview: leave it, as logging in would
+        subprocess.run(["xdotool", "key", "Escape"], env=env, capture_output=True)
+        time.sleep(1)
+
+    def _stop_shell(self):
+        try:
+            os.killpg(self.shell.pid, signal.SIGTERM)
+        except ProcessLookupError:
+            pass
+        self.shell.wait(timeout=10)
+        time.sleep(0.5)
+        # the session's helpers mount a couple of folders in its runtime dir
+        for line in open("/proc/mounts").read().splitlines():
+            target = line.split()[1]
+            if target.startswith(self.shell_runtime):
+                subprocess.run(["fusermount", "-u", target], capture_output=True)
+        shutil.rmtree(self.shell_runtime, ignore_errors=True)
 
     def _find_window(self):
         for _ in range(30):
@@ -403,6 +444,35 @@ class Headless:
 
     def mouse(self, *args):
         subprocess.run(["xdotool", *args], env=self.env, check=True)
+
+    def popups(self):
+        """Open menus on screen, as (x, y, width, height), in the order X lists them."""
+        out = subprocess.run(
+            "for w in $(xdotool search --onlyvisible --name '.*'); do "
+            "xdotool getwindowgeometry --shell $w | tr '\\n' ' '; echo; done",
+            shell=True, env=self.env, capture_output=True, text=True).stdout
+        found = []
+        for line in out.splitlines():
+            geo = dict(kv.split("=", 1) for kv in line.split() if "=" in kv)
+            if not geo:
+                continue
+            x, y, w, h = (int(geo[k]) for k in ("X", "Y", "WIDTH", "HEIGHT"))
+            if 60 < w < 700 and 60 < h < 800:
+                found.append((x, y, w, h))
+        return found
+
+    def glide(self, x, y, start=None):
+        """Move the pointer to screen (X, Y) in small steps, as a hand would."""
+        if start is None:
+            out = subprocess.run(["xdotool", "getmouselocation", "--shell"], env=self.env,
+                                 capture_output=True, text=True).stdout
+            loc = dict(kv.split("=", 1) for kv in out.split() if "=" in kv)
+            start = (int(loc.get("X", 0)), int(loc.get("Y", 0)))
+        steps = max(1, int(max(abs(x - start[0]), abs(y - start[1])) / 6))
+        for i in range(1, steps + 1):
+            subprocess.run(["xdotool", "mousemove", str(round(start[0] + (x - start[0]) * i / steps)),
+                            str(round(start[1] + (y - start[1]) * i / steps))], env=self.env)
+            time.sleep(0.01)
 
     def screenshot(self, dest):
         """Save the main window to DEST; open Settings and menus go next to it
@@ -1028,6 +1098,115 @@ def _check_own_readers(check, out):
               and t2 - t1 < 1.5, f"{first.error} {t1 - t0:.1f}s then {t2 - t1:.1f}s")
 
 
+def _check_image_menu(check, image):
+    """The right-click menu, Rename, Convert To, Properties and About, on a
+    copy of IMAGE in a folder of its own."""
+    folder = tempfile.mkdtemp(prefix="dahlia-menu-")
+    src = os.path.join(folder, "photo.png")
+    shutil.copyfile(image, src)
+    with Headless(src) as h:
+        h.mouse("mousemove", "--window", h.window, "600", "260")
+        time.sleep(0.3)
+        h.mouse("click", "3")
+        s = h.wait_for(lambda s: s["menu_open"], 3, "right-click menu")
+        menus = h.popups()
+        check("right-click opens the image's menu", bool(menus), str(menus))
+        # Convert To is the sixth item; its submenu opens beside it
+        mx, my, mw, mh = menus[-1]
+        h.glide(mx + 60, my + 198)
+        time.sleep(0.9)
+        subs = [m for m in h.popups() if m[0] > mx + mw - 20]
+        if subs:
+            sx, sy, _sw, _sh = subs[-1]
+            h.glide(sx + 50, sy + 24, start=(mx + 60, my + 198))
+            time.sleep(0.4)
+            h.mouse("click", "1")
+        converted = os.path.join(folder, "photo.jpg")
+        for _ in range(40):
+            if os.path.exists(converted):
+                break
+            time.sleep(0.1)
+        check("Convert To ▸ JPEG saves a JPEG copy next to the original",
+              os.path.exists(converted) and os.path.getsize(converted) > 1000,
+              f"submenus: {subs} files: {os.listdir(folder)}")
+
+        h.key("s")
+        h.wait_for(lambda s: s["pinned"], 3, "star")
+        h.key("F2")
+        time.sleep(1)
+        out = subprocess.run(["xdotool", "search", "--onlyvisible", "--name", "^Rename$"],
+                             env=h.env, capture_output=True, text=True).stdout.split()
+        if out:
+            subprocess.run(["xdotool", "windowfocus", "--sync", out[-1]], env=h.env,
+                           capture_output=True)
+            subprocess.run(["xdotool", "key", "ctrl+a"], env=h.env)
+            subprocess.run(["xdotool", "type", "--delay", "20", "renamed photo.png"], env=h.env)
+            subprocess.run(["xdotool", "key", "Return"], env=h.env)
+        renamed = os.path.join(folder, "renamed photo.png")
+        s = h.wait_for(lambda s: s["path"] == renamed, 5, "rename")
+        subprocess.run(["xdotool", "windowfocus", "--sync", h.window], env=h.env,
+                       capture_output=True)
+        check("F2 renames the image; it stays starred and on screen",
+              os.path.exists(renamed) and not os.path.exists(src) and s["pinned"]
+              and s["loaded"] == renamed, str(s))
+
+        h.key("ctrl+i")
+        time.sleep(1.2)
+        shot = os.path.join(folder, "shot.png")
+        h.screenshot(shot)
+        check("Ctrl+I opens Properties", os.path.exists(shot[:-4] + "-dialog0.png"))
+        h.close_window("Properties")
+
+        app_id = APP_ID + h.env["DAHLIA_APP_ID_SUFFIX"]
+        subprocess.run(["gapplication", "action", app_id, "about"], env=h.env, capture_output=True)
+        s = h.wait_for(lambda s: s["settings_open"], 5, "Help ▸ About")
+        check("Help ▸ About opens Settings ▸ About", True)
+        h.close_window("Settings")
+    shutil.rmtree(folder, ignore_errors=True)
+
+
+def _check_submenus(check, image):
+    """With GNOME Shell as the window manager (menus behave as on the desktop):
+    a submenu closes when the pointer moves off it, and the menu stays open."""
+    if not shutil.which("gnome-shell"):
+        say("skipped the submenu checks: they need gnome-shell", None)
+        return
+    with Headless(image, wm=True) as h:
+        h.mouse("mousemove", "--window", h.window, "26", "18",
+                "mousemove", "--window", h.window, "28", "20")
+        time.sleep(0.4)
+        h.mouse("click", "1")
+        h.wait_for(lambda s: s["menu_open"], 3, "File menu")
+        time.sleep(0.5)
+        fx, fy, _fw, _fh = h.popups()[-1]
+        recent, plain = (fx + 60, fy + 113), (fx + 60, fy + 186)   # Open Recent, Export As…
+        h.glide(*recent)
+        s = h.wait_for(lambda s: s["menus_open"] == 2, 3, "Open Recent submenu")
+        h.glide(*plain, start=recent)
+        time.sleep(0.8)
+        s = h.state()
+        check("a submenu closes when you move to another item; the menu stays open",
+              s["menus_open"] == 1, str(s.get("menus_open")))
+        h.glide(*recent, start=plain)
+        h.wait_for(lambda s: s["menus_open"] == 2, 3, "Open Recent again")
+        h.glide(fx + 700, fy + 400, start=recent)
+        time.sleep(0.8)
+        s = h.state()
+        check("…and when you move off the menus altogether", s["menus_open"] == 1,
+              str(s.get("menus_open")))
+        h.mouse("key", "Escape")
+        time.sleep(0.5)
+        h.mouse("mousemove", "--window", h.window, "600", "300")
+        time.sleep(0.2)
+        h.mouse("click", "3")
+        h.wait_for(lambda s: s["menu_open"], 3, "right-click menu")
+        h.mouse("key", "Escape")
+        time.sleep(0.6)
+        s = h.state()
+        check("Esc closes the right-click menu, not the window",
+              not s["menu_open"] and h.app.poll() is None and s["windows"] == 1, str(s))
+
+
 def cmd_test(_args):
     gallery = os.path.join(tempfile.mkdtemp(prefix="dahlia-gallery-"), "gallery")
     with open(os.devnull, "w") as quiet:
@@ -1170,7 +1349,7 @@ def cmd_test(_args):
         time.sleep(HIDE_WAIT)
         s = h.state()
         check("menus stay visible while a menu is open", s["top_visible"] and s["menu_open"], str(s))
-        h.key("Escape")
+        h.mouse("key", "Escape")          # a real key press: the open menu has the keyboard
         s = h.wait_for(lambda s: not s["top_visible"], 6, "bars to hide after menu closes")
         check("…and hide again once it is closed", True)
 
@@ -1302,6 +1481,12 @@ def cmd_test(_args):
         s = h.state()
         check("opening an image that's already open brings its window forward (no duplicate)",
               s["windows"] == 2 and s["path"] == same, str(s))
+        subprocess.run(["xdotool", "windowfocus", "--sync", h.window], env=h.env,
+                       capture_output=True)
+        h.key("Escape")                   # nothing to leave: Esc closes this window only
+        s = h.wait_for(lambda s: s["windows"] == 1, 5, "Esc to close one window")
+        check("Esc closes the window (with no fullscreen or slideshow to leave); the other stays",
+              h.app.poll() is None, str(s))
 
         # Starred images as one set, and as a slideshow.
         h.cli("--pin", os.path.join(gallery, names[4]))
@@ -1390,6 +1575,8 @@ def cmd_test(_args):
     check("camera RAW shows the full-size preview, not the tiny thumbnail",
           dng.width == 1600, f"{dng.width}x{dng.height}")
     _check_own_readers(check, os.path.join(os.path.dirname(gallery), "own-readers"))
+    _check_image_menu(check, files[0])
+    _check_submenus(check, files[0])
     in_folder = loader.list_images(fmt_dir)
     check("← → step through every image format (PDFs are left out of folder view)",
           len(in_folder) == len(samples) - 1, str(len(in_folder)))

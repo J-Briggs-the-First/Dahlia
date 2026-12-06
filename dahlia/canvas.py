@@ -215,6 +215,14 @@ class ImageCanvas(Gtk.Widget):
 
     def do_size_allocate(self, width, height, baseline):
         self._relayout()
+        # A popover attached here (the right-click menu) must be laid out with
+        # us, as GTK asks of any widget that holds one; otherwise it keeps its
+        # first size and scrolls instead of growing.
+        child = self.get_first_child()
+        while child is not None:
+            if isinstance(child, Gtk.Popover):
+                child.present()
+            child = child.get_next_sibling()
 
     def do_snapshot(self, snapshot):
         w, h = self.get_width(), self.get_height()

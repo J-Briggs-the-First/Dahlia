@@ -9,6 +9,13 @@
   A black screen, the picture edge to edge, and controls only when you move the mouse.
 </p>
 
+<p align="center">
+  Version 1.0.0 ·
+  <a href="https://github.com/J-Briggs-the-First/Dahlia">Source code</a> ·
+  <a href="https://github.com/J-Briggs-the-First/Dahlia/issues">Report a problem</a> ·
+  <a href="#built-with">Built with</a>
+</p>
+
 ![Dahlia showing a photo, with its menus and controls visible](screens/1.jpg)
 
 ---
@@ -60,6 +67,8 @@ stop, and they fade out with the cursor. They also come up briefly when you chan
 | Zoom | **Mouse wheel**. Hold **Ctrl** for small steps. Drag to move around. |
 | Fit to screen / actual size | **F** / **1**, or click the zoom percentage |
 | Fullscreen | **Double-click** the picture, or **F11**. **Esc** leaves. |
+| Close the window | **Esc** (when you're not in fullscreen or a slideshow), or **Ctrl+W** |
+| Rename, convert, copy… | **Right-click** the picture |
 | See the whole folder | **G** |
 | Star an image | **S**, or click the ☆ next to the file name |
 | Slideshow | **F5** (**Esc** stops) |
@@ -103,12 +112,32 @@ Dahlia normally uses one window. To give every image you open its own window, tu
 second window on the current image, which is handy for comparing. If an image is already open
 in a window, opening it again brings that window to the front.
 
+### The right-click menu
+
+Right-click the picture (or press the **Menu** key or **Shift+F10**) for: Open With, Show in
+Folder, Copy Image, Copy Path, **Rename** (**F2**), **Convert To** (saves a PNG, JPEG, WebP, TIFF
+or BMP copy next to the original, then offers to open it), star, rotate, Set as Wallpaper, Move
+to Trash and Properties. Convert To works from any format Dahlia opens, so it's a quick way to
+turn a PSD, HEIC or RAW file into a JPEG.
+
+### Image properties
+
+**Ctrl+I** shows a summary with a thumbnail, then three tabs:
+
+- **Image**: size, aspect ratio, print size, colour mode and profile, animation length, and a
+  levels histogram.
+- **Camera** (for photos): camera and lens, exposure, aperture, ISO, focal length, flash, and
+  where it was taken, with **Show on a Map**.
+- **File**: where it is, size, dates, owner and permissions, whether it's starred, how often
+  you've viewed it, and a SHA-256 checksum on request.
+
+The copy button at the top left copies all of it as text.
+
 ### Everything else
 
 - **File ▸ Open Recent** lists the images you look at most.
 - **Print**, **Set as Wallpaper**, **Export As** (PNG, JPEG, WebP, TIFF, BMP, ICO), **Copy Image**
   and **Show in Folder** are in the File and Edit menus.
-- **Image ▸ Image Properties** (**Ctrl+I**) shows size, format and camera details.
 - New or deleted files in the folder show up straight away.
 
 ---
@@ -123,6 +152,7 @@ in a window, opening it again brings that window to the front.
 | Windows & Files | One window or many · ask before moving to the Trash |
 | Pinned & Recent | Your starred images · remember recently viewed images, or clear them |
 | Desktop | Show the top-bar icon · make Dahlia your default image viewer |
+| About | Version, what Dahlia is built with, which extra-format tools this computer has, where Dahlia keeps its files, and links (also **Help ▸ About**) |
 | Keyboard Shortcuts | Every key and mouse action |
 
 ---
@@ -262,6 +292,26 @@ If Dahlia is already running, the command goes to it.
 
 ---
 
+## Built with
+
+| Part | What it uses |
+|---|---|
+| Language | Python 3 (3.12 on Ubuntu 24.04) |
+| Interface | GTK 4 through PyGObject; the picture is drawn on the GPU |
+| Image decoding | GdkPixbuf for everyday formats; Dahlia's own readers for Photoshop (PSD/PSB), GIMP (XCF) and the previews inside Krita, Affinity, Sketch and similar files |
+| Extra formats | Pillow, ffmpeg, Poppler, Ghostscript and LibreOffice, when installed |
+| Top bar | A GNOME Shell extension in JavaScript (GJS), for GNOME 45–48 |
+| Install | A shell script that installs into your home folder; no root, no packages |
+
+**Settings ▸ About** shows the exact versions on your computer, and **Copy Version Details**
+copies them for a bug report.
+
+**Links:** [source code](https://github.com/J-Briggs-the-First/Dahlia) ·
+[report a problem](https://github.com/J-Briggs-the-First/Dahlia/issues) ·
+version **1.0.0** (in `dahlia/__init__.py`).
+
+---
+
 ## For developers
 
 Dahlia is Python 3 and GTK 4 (PyGObject), with nothing to build. Run it straight from the
@@ -277,7 +327,7 @@ bin/dahlia path/to/image.jpg
 |---|---|
 | `devkit.py doctor` | Check this machine has everything Dahlia needs |
 | `devkit.py run IMAGE` | Run Dahlia and restart it whenever you save a source file |
-| `devkit.py test` | 72 automated checks with real key presses, in an off-screen display |
+| `devkit.py test` | 81 automated checks with real key presses, in an off-screen display |
 | `devkit.py gallery` | Make `test-gallery/`: tricky test images (huge, tiny, rotated, broken…) |
 | `devkit.py formats` | One sample of every supported format (`--from PHOTO` to use your own) |
 | `devkit.py topbar` | Try the top-bar extension in a GNOME window, without logging out (`--shot FILE` saves a picture of its menu) |
