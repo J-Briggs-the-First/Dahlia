@@ -6,7 +6,8 @@
 // frame: each tick only updates a few numbers and asks for a redraw.
 //
 // To stay light it runs at a capped frame rate, and stops drawing whenever
-// nobody can see it: a maximised or fullscreen window covers the monitor, the
+// nobody can see it: a maximised or fullscreen window covers the monitor (on
+// X11, any monitor, since X11 repaints them all together), the
 // overview is open, the screen is locked, animations are turned off in GNOME,
 // or (if you ask) the computer is on battery.
 
@@ -354,8 +355,13 @@ export class Fluidity {
         const m = this._model;
         const seconds = (GLib.get_monotonic_time() - this._start) / 1e6;
         const phase = ((seconds * this._s.speed) / m.loop) % 1;
+        // On X11 GNOME draws every monitor as one stage, so a redraw for one
+        // monitor repaints them all. While any monitor is covered (a video
+        // playing fullscreen, say), pause everywhere to keep the GPU quiet.
+        const x11 = !Meta.is_wayland_compositor();
+        const anyCovered = x11 && this._views.some(v => this._covered(v.monitor.index));
         for (const v of this._views) {
-            if (hidden || this._covered(v.monitor.index))
+            if (hidden || anyCovered || this._covered(v.monitor.index))
                 continue;
             v.effect.setValues({
                 u_p: [phase, m.scale, m.intensity, m.seed],

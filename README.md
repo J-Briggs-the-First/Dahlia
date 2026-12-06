@@ -275,7 +275,8 @@ meets the first exactly and it never jumps.
 
 **What it costs.** Fluidity is drawn by your graphics card inside GNOME Shell, with nothing
 running on the processor between frames. It stops drawing whenever nobody can see it: when a
-maximised or fullscreen window covers the screen, in the Activities overview, when the screen is
+maximised or fullscreen window covers the screen (on an X11 session, any of your screens, since X11
+redraws them all together), in the Activities overview, when the screen is
 locked, when **Reduce Animation** is on in GNOME's Accessibility settings, and (if you want) on
 battery. To make it lighter still, lower the **Frame rate** (slow scenes look smooth at 15) or set
 **Detail** to **Light**. It needs the top-bar extension switched on.
