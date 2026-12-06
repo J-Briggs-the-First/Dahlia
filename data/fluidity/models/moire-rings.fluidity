@@ -1,0 +1,16 @@
+{
+  "fluidity": 1,
+  "name": "Moir\u00e9 Rings",
+  "description": "Two sets of rings sliding through each other.",
+  "preset": "moire",
+  "loop": 16,
+  "scale": 1.6,
+  "intensity": 1.0,
+  "seed": 0,
+  "colors": [
+    "#141414",
+    "#7a4dff",
+    "#2fd6c4",
+    "#f5f5f2"
+  ]
+}

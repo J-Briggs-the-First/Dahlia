@@ -121,3 +121,34 @@ float fl_vignette(vec2 uv, float amount) {
     vec2 d = uv - 0.5;
     return 1.0 - amount * dot(d, d) * 1.6;
 }
+
+// ---- geometry helpers (the geometric presets)
+
+// distance from P to the segment A–B
+float fl_seg(vec2 p, vec2 a, vec2 b) {
+    vec2 pa = p - a;
+    vec2 ba = b - a;
+    float h = clamp(dot(pa, ba) / max(dot(ba, ba), 1e-7), 0.0, 1.0);
+    return length(pa - ba * h);
+}
+
+vec2 fl_rot(vec2 v, float a) {
+    float c = cos(a);
+    float s = sin(a);
+    return vec2(c * v.x - s * v.y, s * v.x + c * v.y);
+}
+
+// Easing for looping motion: 0 → 1 with a pause at each end; SHARP 0 is
+// gentle (smoothstep), 1 snappy. Motion that eases stops on whole beats,
+// which is what makes geometric loops feel deliberate.
+float fl_ease(float t, float sharp) {
+    t = clamp(t, 0.0, 1.0);
+    float k = 1.0 + sharp * 5.0;
+    float a = pow(t, k);
+    return a / (a + pow(1.0 - t, k));
+}
+
+// a soft glowing dot of radius R at distance D
+float fl_glow(float d, float r) {
+    return smoothstep(r, r * 0.4, d) + 0.35 * exp(-d / max(r, 1e-4) * 1.6);
+}

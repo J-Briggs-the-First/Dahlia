@@ -1,0 +1,16 @@
+{
+  "fluidity": 1,
+  "name": "Warp Stars",
+  "description": "Flying through a field of stars.",
+  "preset": "starfield",
+  "loop": 12,
+  "scale": 1.6,
+  "intensity": 1.0,
+  "seed": 4,
+  "colors": [
+    "#020308",
+    "#3a4a7a",
+    "#d8e4ff",
+    "#ffffff"
+  ]
+}

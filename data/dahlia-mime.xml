@@ -33,6 +33,7 @@
   </mime-type>
   <mime-type type="application/x-dahlia-fluidity">
     <comment>Dahlia Fluidity scene</comment>
+    <icon name="application-x-dahlia-fluidity"/>
     <glob pattern="*.fluidity"/>
   </mime-type>
   <mime-type type="application/x-procreate">

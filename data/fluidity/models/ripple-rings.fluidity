@@ -1,0 +1,16 @@
+{
+  "fluidity": 1,
+  "name": "Ripple Rings",
+  "description": "Rainbow rings on water with waves running through them.",
+  "preset": "ripplerings",
+  "loop": 10,
+  "scale": 1.6,
+  "intensity": 1.0,
+  "seed": 0,
+  "colors": [
+    "#0d0d0f",
+    "#ff3b6b",
+    "#ffd23a",
+    "#3ad1ff"
+  ]
+}

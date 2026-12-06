@@ -109,6 +109,17 @@ def cmd_icons(_args):
         os.makedirs(out_dir, exist_ok=True)
         pb = GdkPixbuf.Pixbuf.new_from_file_at_scale(svg, size, size, True)
         pb.savev(os.path.join(out_dir, f"{app_id}.png"), "png", [], [])
+    # the red dahlia: Fluidity Studio, and .fluidity files (PNG sizes only: the
+    # SVG holds large embedded pictures, too heavy to install twice)
+    red = os.path.join(ROOT, "data", f"{app_id}.Studio.svg")
+    if os.path.exists(red):
+        for size in ICON_SIZES:
+            pb = GdkPixbuf.Pixbuf.new_from_file_at_scale(red, size, size, True)
+            pb.savev(os.path.join(base, f"{size}x{size}", "apps", f"{app_id}.Studio.png"),
+                     "png", [], [])
+            mime_dir = os.path.join(base, f"{size}x{size}", "mimetypes")
+            os.makedirs(mime_dir, exist_ok=True)
+            pb.savev(os.path.join(mime_dir, "application-x-dahlia-fluidity.png"), "png", [], [])
     # the monochrome dahlia (top bar); redraw it with tools/make_symbolic_icon.py
     symbolic = os.path.join(ROOT, "data", f"{app_id}-symbolic.svg")
     if os.path.exists(symbolic):
@@ -483,15 +494,16 @@ class Headless:
         import glob
         for old in glob.glob(self.shot_file[:-4] + "*.png"):
             os.remove(old)
-        os.kill(self.app.pid, signal.SIGUSR1)
-        for _ in range(150):                 # up to 15 s: a busy machine can be slow
-            if os.path.exists(self.shot_file):
+        for _attempt in range(3):            # ask again if the signal went unanswered
+            os.kill(self.app.pid, signal.SIGUSR1)
+            for _ in range(60):              # 6 s each: a busy machine can be slow
+                if os.path.exists(self.shot_file):
+                    time.sleep(0.1)
+                    shutil.copyfile(self.shot_file, dest)
+                    for extra in glob.glob(self.shot_file[:-4] + "-*.png"):
+                        shutil.copyfile(extra, dest[:-4] + extra[len(self.shot_file) - 4:])
+                    return dest
                 time.sleep(0.1)
-                shutil.copyfile(self.shot_file, dest)
-                for extra in glob.glob(self.shot_file[:-4] + "-*.png"):
-                    shutil.copyfile(extra, dest[:-4] + extra[len(self.shot_file) - 4:])
-                return dest
-            time.sleep(0.1)
         raise RuntimeError("screenshot failed:\n" + self.app_log())
 
 
@@ -1526,6 +1538,16 @@ def _check_studio(check):
     check("…a panning sky as clouds, with the wind the way they drift",
           b["preset"] == "clouds" and b["motion"]["dx"] < -0.1 and b["physics"]["wind"] < 0,
           f"{b['preset']} {b['motion']} {b['physics']}")
+    art = Image.new("RGB", (400, 300), (248, 248, 246))     # line art on white
+    d = ImageDraw.Draw(art)
+    for k in range(6):
+        d.line([(60 + k * 50, 40), (340 - k * 40, 260)], fill=(30, 30, 30), width=3)
+    line_art = os.path.join(tmp, "lines.png")
+    art.save(line_art)
+    g = inspiration.analyse(line_art)
+    check("…line art on a plain ground as geometry, with the lines' colour in the palette",
+          g["preset"] in ("polyhedron", "pulsegrid", "sierpinski")
+          and int(g["colors"][0][1:3], 16) < 120, f"{g['preset']} {g['colors']}")
     lumas = [sum(int(c[i:i + 2], 16) for i in (1, 3, 5)) for c in a["colors"]]
     check("…and the palette is four different colours, darkest first",
           len(set(a["colors"])) == 4 and lumas == sorted(lumas), str(a["colors"]))
@@ -2193,14 +2215,15 @@ def cmd_rebrand(args):
             changes.append("accent colour in the app matched to the icon")
 
     if new_id != old_id:
-        for ext in ("svg", "desktop", "Studio.desktop", "-symbolic.svg"):
+        for ext in ("svg", "desktop", "Studio.desktop", "Studio.svg", "-symbolic.svg"):
             sep = "" if ext.startswith("-") else "."
             src = os.path.join(data, f"{old_id}{sep}{ext}")
             if os.path.exists(src):
                 os.replace(src, os.path.join(data, f"{new_id}{sep}{ext}"))
         desktop = os.path.join(data, f"{new_id}.desktop")
         _sub_file(desktop, r"^Icon=.*$", f"Icon={new_id}")
-        _sub_file(os.path.join(data, f"{new_id}.Studio.desktop"), r"^Icon=.*$", f"Icon={new_id}")
+        _sub_file(os.path.join(data, f"{new_id}.Studio.desktop"), r"^Icon=.*$",
+                  f"Icon={new_id}.Studio")
         _sub_file(desktop, r"^StartupWMClass=.*$", f"StartupWMClass={new_id}")
         _sub_file(os.path.join(ROOT, "dahlia", "__init__.py"),
                   r'^APP_ID = ".*"$', f'APP_ID = "{new_id}"')

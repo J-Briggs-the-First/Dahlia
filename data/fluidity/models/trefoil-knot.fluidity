@@ -1,0 +1,16 @@
+{
+  "fluidity": 1,
+  "name": "Trefoil Knot",
+  "description": "A knotted ribbon turning in space.",
+  "preset": "knot",
+  "loop": 24,
+  "scale": 1.6,
+  "intensity": 1.0,
+  "seed": 0,
+  "colors": [
+    "#221f1c",
+    "#6a625a",
+    "#e9e4da",
+    "#ffffff"
+  ]
+}

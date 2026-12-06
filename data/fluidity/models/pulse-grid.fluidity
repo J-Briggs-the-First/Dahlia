@@ -1,0 +1,16 @@
+{
+  "fluidity": 1,
+  "name": "Pulse Grid",
+  "description": "A lattice of bars turning in a wave from the middle.",
+  "preset": "pulsegrid",
+  "loop": 8,
+  "scale": 2.2,
+  "intensity": 1.0,
+  "seed": 0,
+  "colors": [
+    "#0c0c0c",
+    "#f2f2ee",
+    "#c8c8c4",
+    "#ffd35c"
+  ]
+}

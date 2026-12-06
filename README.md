@@ -237,6 +237,28 @@ and off from the [top-bar menu](#the-top-bar).
 | Golden Spiral | **Self-similarity**: logarithmic spirals zooming in for ever |
 | **Your wallpaper** | **Swirl**, **Ripple** (refraction through water) or **Sway** (wind) |
 
+**Geometric loops**, in the spirit of mathematical GIF art:
+
+![Geometric Fluidity scenes](screens/17.jpg)
+
+| Scene | The idea behind it |
+|---|---|
+| Pendulum Wave | **Real pendulums**: lengths chosen so each swings one more time per loop than its neighbour; they fall into waves and back into line |
+| Sunflower | **Phyllotaxis**: seeds at the golden angle (137.5°), packing into Fibonacci spirals that gather and dissolve |
+| Warp Stars | **Perspective**: stars at depth z appear at their position ÷ z, racing outwards |
+| Metaballs | Blobs that merge and split: a sum of r²/d² fields, cut at 1 |
+| Pulse Grid | A lattice of bars turning in a wave from the middle, each a little behind the last, eased to pause on the beat |
+| Tusi Circle | **Al-Tusi's couple** (1247): dots moving only in straight lines that together roll as a circle |
+| Moiré Rings | Two sets of rings sliding through each other: interference fringes |
+| Hex Swell | A hexagonal lattice to the horizon, with a swell passing beneath it |
+| Sierpiński Zoom | **Self-similarity**: a triangle of triangles, zooming in by two per loop for ever |
+| Trefoil Knot | A **torus knot** turning in space, with a ripple along it |
+| Star Polyhedron | Kepler's star (two tetrahedra) inside a dashed cube, turning |
+| Ripple Rings | Rainbow rings on water with circular waves running through them |
+
+These draw everything from formulas as they go. They keep no frames, so each uses next to no
+memory. A 500 × 500 GIF of 240 frames, by contrast, takes about 240 MB once decoded.
+
 Each motion has its own physics settings, such as wind, gusts, drop size, viscosity or wave
 height. You change them in [Fluidity Studio](#fluidity-studio). Every drop, dune, wave and leaf
 gets its own random size, position and timing, and the result still loops exactly.
@@ -260,7 +282,7 @@ battery. To make it lighter still, lower the **Frame rate** (slow scenes look sm
 
 ### Fluidity Studio
 
-**Dahlia Fluidity Studio** (in Activities, or **Fluidity Studio…** in Settings ▸ Fluidity and in
+**Dahlia Fluidity Studio** (the red dahlia in Activities; `.fluidity` files show it too, or **Fluidity Studio…** in Settings ▸ Fluidity and in
 the top-bar menu) is where you make and edit scenes.
 
 ![Fluidity Studio](screens/16.jpg)
@@ -427,6 +449,26 @@ version **1.2.0** (in `dahlia/__init__.py`).
 
 ---
 
+## Inspiration and thanks
+
+Fluidity's geometric loops were inspired by the ideas in two bodies of work, written from
+scratch for Dahlia (no code or artwork is copied):
+
+- [The Coding Train](https://thecodingtrain.com) by Daniel Shiffman: coding challenges on
+  [phyllotaxis](https://thecodingtrain.com/challenges/30-phyllotaxis), [polar noise
+  loops](https://thecodingtrain.com/challenges/136-polar-noise-loops), [4D noise
+  loops](https://thecodingtrain.com/challenges/137-4d-opensimplex-noise-loop), [making a GIF
+  loop](https://thecodingtrain.com/challenges/135-making-a-gif-loop-in-processing) and
+  [Cube Wave by Bees and Bombs](https://thecodingtrain.com/challenges/86-cube-wave-by-bees-and-bombs).
+- [Bees & Bombs](https://beesandbombs.com) by Dave Whyte: geometric loops built on phase delays
+  and easing.
+
+Looking for more looping animations to take inspiration from? Wikimedia Commons has a
+[Seamless animations](https://commons.wikimedia.org/wiki/Category:Seamless_animations)
+category. Check each file's licence on its page before sharing anything made from it.
+
+---
+
 ## For developers
 
 Dahlia is Python 3 and GTK 4 (PyGObject), with nothing to build. Run it straight from the
@@ -442,7 +484,7 @@ bin/dahlia path/to/image.jpg
 |---|---|
 | `devkit.py doctor` | Check this machine has everything Dahlia needs |
 | `devkit.py run IMAGE` | Run Dahlia and restart it whenever you save a source file |
-| `devkit.py test` | 98 automated checks with real key presses, in an off-screen display |
+| `devkit.py test` | 99 automated checks with real key presses, in an off-screen display |
 | `devkit.py gallery` | Make `test-gallery/`: tricky test images (huge, tiny, rotated, broken…) |
 | `devkit.py formats` | One sample of every supported format (`--from PHOTO` to use your own) |
 | `devkit.py fluidity [SCENE]` | Run Fluidity in an off-screen GNOME Shell: saves frames, reports errors and checks it pauses |

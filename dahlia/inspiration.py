@@ -51,7 +51,12 @@ def palette(im, n=4):
 
     common = distinct([rgb for c, rgb in colours if c / total > 0.03]) or [colours[0][1]]
     brightest = max((rgb for _c, rgb in colours), key=_luma)
+    darkest = min((rgb for _c, rgb in colours), key=_luma)
     chosen = sorted(distinct(common + [brightest]), key=_luma)
+    if len(chosen) < n:
+        # line art: the lines are few pixels but they are the point; take the
+        # rarer colours too (most frequent first), then the darkest
+        chosen = sorted(distinct(chosen + [rgb for _c, rgb in colours] + [darkest]), key=_luma)
     if len(chosen) > n:                                     # keep the spread, ends included
         step = (len(chosen) - 1) / (n - 1)
         chosen = [chosen[round(i * step)] for i in range(n)]
@@ -95,6 +100,24 @@ def _colour_stats(im):
     n = len(px)
     out = {k: v / n for k, v in hues.items()}
     out.update(dark=dark / n, bright=bright / n, sky=top_blue / max(1, n // 3))
+    # the background: the most common colour (coarsely), and what sits on it
+    coarse = {}
+    for rgb in px:
+        key = tuple(c // 32 for c in rgb)
+        coarse[key] = coarse.get(key, 0) + 1
+    bg_key, bg_count = max(coarse.items(), key=lambda kv: kv[1])
+    bg = tuple(c * 32 + 16 for c in bg_key)
+    features = [rgb for rgb in px if sum(abs(a - b) for a, b in zip(rgb, bg)) > 90]
+    hue_bins = {}
+    sat = 0.0
+    for r, g, b in features:
+        hh, ll, ss = colorsys.rgb_to_hls(r / 255, g / 255, b / 255)
+        sat += ss
+        if ss > 0.3 and 0.15 < ll < 0.9:
+            hue_bins[int(hh * 12)] = hue_bins.get(int(hh * 12), 0) + 1
+    nf = max(1, len(features))
+    out.update(flat=bg_count / n, bg_luma=_luma(bg), feature_sat=sat / nf,
+               hues=sum(1 for v in hue_bins.values() if v / nf > 0.04))
     return out
 
 
@@ -162,6 +185,20 @@ def suggest(stats, move):
         wind = max(-1.0, min(1.0, move["dx"] / max(abs(move["dy"]), 0.05)))
     if falling:
         return "rain", "it moves downwards, like falling rain", {"wind": wind}
+    if stats["sky"] > 0.5 and stats["bright"] > 0.1:
+        return "clouds", "blue sky above, with white", \
+            {"wind": max(-1.5, min(1.5, move["dx"] * 8)) if sideways else 0.6}
+    # geometric art: a plain background with lines, dots or shapes on it
+    if stats["flat"] > 0.55:
+        if stats["bg_luma"] > 170:
+            return "polyhedron", "dark lines on a light ground: line geometry", {}
+        if stats["bg_luma"] < 60 and stats["hues"] >= 3:
+            return "ripplerings", "bright colours of every hue on black", {}
+        if stats["bg_luma"] < 60 and stats["feature_sat"] > 0.35:
+            return "phyllotaxis", "glowing points of one colour on dark", {}
+        if stats["bg_luma"] < 60:
+            return "pulsegrid", "pale shapes on black: a geometric grid", {}
+        return "pulsegrid", "shapes on a plain coloured ground", {}
     if rising and stats["grey"] > 0.4:
         return "smoke", "it rises, and its colours are greys", {"wind": wind}
     if stats["warm"] > 0.35 and stats["dark"] > 0.1:

@@ -436,8 +436,13 @@ class DahliaApp(Gtk.Application):
             return win.save_screenshot(shot)
 
         def on_signal():
-            win = self.window
+            # the window in front; after a window closes GTK can still name it,
+            # so fall back to any Dahlia window that is showing
+            candidates = [self.window] + list(reversed(self.windows)) + [
+                w for w in self.get_windows() if isinstance(w, DahliaWindow)]
+            win = next((w for w in candidates if w is not None and w.get_mapped()), None)
             if win is None:
+                print("dahlia: screenshot FAILED: no window showing", file=sys.stderr, flush=True)
                 return True
             # Snapshot straight after GTK paints a frame: before that a window
             # that is about to redraw (an animation, say) has nothing to give.

@@ -39,6 +39,8 @@ class StudioWindow(Gtk.ApplicationWindow):
         super().__init__(application=app, title=f"{APP_NAME} Fluidity Studio",
                          default_width=1380, default_height=860)
         self.add_css_class("fluidity-studio")
+        from . import APP_ID
+        self.set_icon_name(f"{APP_ID}.Studio")             # the red dahlia
         self.settings = settings
         self.model = new_model()
         self.dirty = False

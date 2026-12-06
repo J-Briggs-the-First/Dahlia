@@ -1,0 +1,16 @@
+{
+  "fluidity": 1,
+  "name": "Tusi Circle",
+  "description": "Dots moving in straight lines that together roll as a circle.",
+  "preset": "tusi",
+  "loop": 8,
+  "scale": 1.6,
+  "intensity": 1.0,
+  "seed": 0,
+  "colors": [
+    "#101418",
+    "#5a6a78",
+    "#56f0ff",
+    "#ff7ad9"
+  ]
+}

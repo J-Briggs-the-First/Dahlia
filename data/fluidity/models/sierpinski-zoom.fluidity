@@ -1,0 +1,16 @@
+{
+  "fluidity": 1,
+  "name": "Sierpi\u0144ski Zoom",
+  "description": "Zooming for ever into a triangle made of triangles.",
+  "preset": "sierpinski",
+  "loop": 12,
+  "scale": 1.6,
+  "intensity": 1.0,
+  "seed": 0,
+  "colors": [
+    "#f3f1ea",
+    "#e0603f",
+    "#2f6f9f",
+    "#1b1b1f"
+  ]
+}

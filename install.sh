@@ -69,6 +69,7 @@ EOF
 if [[ -n "$uninstall" ]]; then
   rm -rf "$PREFIX" "$EXT_DIR"
   rm -f "$BIN/dahlia" "$MIME/packages/dahlia.xml"
+  find "$ICONS" -name "application-x-dahlia-fluidity.*" -delete 2>/dev/null || true
   remove_entry "$OLD_ID"
   remove_entry "$APP_ID"
   set_topbar_enabled ""
@@ -112,6 +113,13 @@ for dir in "$SRC"/data/icons/hicolor/*/apps; do
   size="$(basename "$(dirname "$dir")")"
   mkdir -p "$ICONS/$size/apps"
   cp "$dir"/"$APP_ID"* "$ICONS/$size/apps/"
+done
+# the red dahlia on .fluidity files
+for dir in "$SRC"/data/icons/hicolor/*/mimetypes; do
+  [[ -d "$dir" ]] || continue
+  size="$(basename "$(dirname "$dir")")"
+  mkdir -p "$ICONS/$size/mimetypes"
+  cp "$dir"/* "$ICONS/$size/mimetypes/"
 done
 # file types Ubuntu doesn't know yet (Affinity, Clip Studio, InDesign, Sketch …)
 mkdir -p "$MIME/packages"

@@ -1,0 +1,16 @@
+{
+  "fluidity": 1,
+  "name": "Star Polyhedron",
+  "description": "Kepler's star inside a cube, turning.",
+  "preset": "polyhedron",
+  "loop": 12,
+  "scale": 1.6,
+  "intensity": 1.0,
+  "seed": 0,
+  "colors": [
+    "#f4f4f2",
+    "#9a9a98",
+    "#3a3a3a",
+    "#111111"
+  ]
+}

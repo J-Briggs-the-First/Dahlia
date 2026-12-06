@@ -1,0 +1,16 @@
+{
+  "fluidity": 1,
+  "name": "Hex Swell",
+  "description": "A hexagon grid with a swell passing beneath it.",
+  "preset": "hexswell",
+  "loop": 16,
+  "scale": 1.6,
+  "intensity": 1.0,
+  "seed": 0,
+  "colors": [
+    "#020208",
+    "#3b1a8c",
+    "#3a7bff",
+    "#5ff6ff"
+  ]
+}

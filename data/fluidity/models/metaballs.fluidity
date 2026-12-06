@@ -1,0 +1,16 @@
+{
+  "fluidity": 1,
+  "name": "Metaballs",
+  "description": "Blobs merging and splitting like mercury.",
+  "preset": "metaballs",
+  "loop": 20,
+  "scale": 1.6,
+  "intensity": 1.0,
+  "seed": 2,
+  "colors": [
+    "#05080a",
+    "#0d4b52",
+    "#22d1c4",
+    "#d6fff7"
+  ]
+}

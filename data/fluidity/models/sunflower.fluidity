@@ -1,0 +1,16 @@
+{
+  "fluidity": 1,
+  "name": "Sunflower",
+  "description": "Seeds packing in golden-angle spirals, growing outwards for ever.",
+  "preset": "phyllotaxis",
+  "loop": 30,
+  "scale": 2.2,
+  "intensity": 1.0,
+  "seed": 0,
+  "colors": [
+    "#0a0703",
+    "#3a2a10",
+    "#e9c87a",
+    "#fff3d2"
+  ]
+}

@@ -3,124 +3,446 @@
     "name": "Ocean water",
     "principle": "Deep-water waves obey the dispersion relation ω² = g·k: long waves travel faster than short ones. The surface is a sum of waves, each with a random phase and a direction spread around the wind, and each completing a whole number of cycles per loop, so the sea loops exactly.",
     "params": [
-      {"id": "wind", "label": "Wind direction", "min": -1, "max": 1, "default": 0.15, "step": 0.05},
-      {"id": "height", "label": "Wave height", "min": 0.2, "max": 2, "default": 1, "step": 0.05},
-      {"id": "spread", "label": "Direction spread", "min": 0, "max": 1, "default": 0.45, "step": 0.05},
-      {"id": "choppiness", "label": "Choppiness", "min": 0, "max": 1.5, "default": 0.6, "step": 0.05},
-      {"id": "ripples", "label": "Small ripples", "min": 0, "max": 1, "default": 0.5, "step": 0.05},
-      {"id": "glints", "label": "Glints", "min": 0, "max": 2, "default": 1, "step": 0.05}
+      {
+        "id": "wind",
+        "label": "Wind direction",
+        "min": -1,
+        "max": 1,
+        "default": 0.15,
+        "step": 0.05
+      },
+      {
+        "id": "height",
+        "label": "Wave height",
+        "min": 0.2,
+        "max": 2,
+        "default": 1,
+        "step": 0.05
+      },
+      {
+        "id": "spread",
+        "label": "Direction spread",
+        "min": 0,
+        "max": 1,
+        "default": 0.45,
+        "step": 0.05
+      },
+      {
+        "id": "choppiness",
+        "label": "Choppiness",
+        "min": 0,
+        "max": 1.5,
+        "default": 0.6,
+        "step": 0.05
+      },
+      {
+        "id": "ripples",
+        "label": "Small ripples",
+        "min": 0,
+        "max": 1,
+        "default": 0.5,
+        "step": 0.05
+      },
+      {
+        "id": "glints",
+        "label": "Glints",
+        "min": 0,
+        "max": 2,
+        "default": 1,
+        "step": 0.05
+      }
     ]
   },
   "ink": {
     "name": "Ink in water",
     "principle": "Dye is carried by an incompressible (divergence-free) flow, so it folds and curls without gaining or losing volume, while the cloud slowly spreads.",
     "params": [
-      {"id": "turbulence", "label": "Turbulence", "min": 0, "max": 2, "default": 1, "step": 0.05},
-      {"id": "spread", "label": "Spread", "min": 0, "max": 1, "default": 0.5, "step": 0.05}
+      {
+        "id": "turbulence",
+        "label": "Turbulence",
+        "min": 0,
+        "max": 2,
+        "default": 1,
+        "step": 0.05
+      },
+      {
+        "id": "spread",
+        "label": "Spread",
+        "min": 0,
+        "max": 1,
+        "default": 0.5,
+        "step": 0.05
+      }
     ]
   },
   "lines": {
     "name": "Streamlines",
     "principle": "The lines are contours of a stream function, so they are exactly the paths an incompressible fluid follows. Where the flow speeds up, they crowd together.",
     "params": [
-      {"id": "turbulence", "label": "Turbulence", "min": 0, "max": 2, "default": 0.8, "step": 0.05},
-      {"id": "density", "label": "Line density", "min": 0.3, "max": 2, "default": 1, "step": 0.05},
-      {"id": "drift", "label": "Drift", "min": -1, "max": 1, "default": 0.25, "step": 0.05}
+      {
+        "id": "turbulence",
+        "label": "Turbulence",
+        "min": 0,
+        "max": 2,
+        "default": 0.8,
+        "step": 0.05
+      },
+      {
+        "id": "density",
+        "label": "Line density",
+        "min": 0.3,
+        "max": 2,
+        "default": 1,
+        "step": 0.05
+      },
+      {
+        "id": "drift",
+        "label": "Drift",
+        "min": -1,
+        "max": 1,
+        "default": 0.25,
+        "step": 0.05
+      }
     ]
   },
   "rain": {
     "name": "Rain",
     "principle": "Gravity: every drop falls at its terminal velocity, which grows with its size (Gunn & Kinzer), so big drops fall faster and leave longer streaks. Wind tilts each drop by its own speed, and gusts sway the rain. Sizes, positions and brightness are random for every drop.",
     "params": [
-      {"id": "heaviness", "label": "Heaviness", "min": 0.2, "max": 2, "default": 1, "step": 0.05},
-      {"id": "dropsize", "label": "Drop size", "min": 0.3, "max": 2, "default": 1, "step": 0.05},
-      {"id": "wind", "label": "Wind", "min": -1, "max": 1, "default": 0.25, "step": 0.05},
-      {"id": "gusts", "label": "Gusts", "min": 0, "max": 1, "default": 0.4, "step": 0.05},
-      {"id": "depth", "label": "Depth of field", "min": 0, "max": 1, "default": 0.6, "step": 0.05},
-      {"id": "sway", "label": "Leaves swaying", "min": 0, "max": 1, "default": 0.4, "step": 0.05}
+      {
+        "id": "heaviness",
+        "label": "Heaviness",
+        "min": 0.2,
+        "max": 2,
+        "default": 1,
+        "step": 0.05
+      },
+      {
+        "id": "dropsize",
+        "label": "Drop size",
+        "min": 0.3,
+        "max": 2,
+        "default": 1,
+        "step": 0.05
+      },
+      {
+        "id": "wind",
+        "label": "Wind",
+        "min": -1,
+        "max": 1,
+        "default": 0.25,
+        "step": 0.05
+      },
+      {
+        "id": "gusts",
+        "label": "Gusts",
+        "min": 0,
+        "max": 1,
+        "default": 0.4,
+        "step": 0.05
+      },
+      {
+        "id": "depth",
+        "label": "Depth of field",
+        "min": 0,
+        "max": 1,
+        "default": 0.6,
+        "step": 0.05
+      },
+      {
+        "id": "sway",
+        "label": "Leaves swaying",
+        "min": 0,
+        "max": 1,
+        "default": 0.4,
+        "step": 0.05
+      }
     ]
   },
   "lava": {
     "name": "Lava flow",
     "principle": "Lava is a viscous fluid in a channel: it moves fastest in the middle and slowest at the banks (Poiseuille flow), which shears the crust into plates and long seams. The more viscous, the smoother and slower the flow.",
     "params": [
-      {"id": "flow", "label": "Flow speed", "min": 0, "max": 2, "default": 1, "step": 0.05},
-      {"id": "viscosity", "label": "Viscosity", "min": 0, "max": 1, "default": 0.6, "step": 0.05},
-      {"id": "crust", "label": "Crust", "min": 0, "max": 1, "default": 0.5, "step": 0.05},
-      {"id": "glow", "label": "Glow", "min": 0.3, "max": 2, "default": 1, "step": 0.05}
+      {
+        "id": "flow",
+        "label": "Flow speed",
+        "min": 0,
+        "max": 2,
+        "default": 1,
+        "step": 0.05
+      },
+      {
+        "id": "viscosity",
+        "label": "Viscosity",
+        "min": 0,
+        "max": 1,
+        "default": 0.6,
+        "step": 0.05
+      },
+      {
+        "id": "crust",
+        "label": "Crust",
+        "min": 0,
+        "max": 1,
+        "default": 0.5,
+        "step": 0.05
+      },
+      {
+        "id": "glow",
+        "label": "Glow",
+        "min": 0.3,
+        "max": 2,
+        "default": 1,
+        "step": 0.05
+      }
     ]
   },
   "smoke": {
     "name": "Smoke",
     "principle": "Buoyancy: warm smoke rises, and as it rises it mixes with the air and turns turbulent, curling into eddies and spreading out.",
     "params": [
-      {"id": "buoyancy", "label": "Rising speed", "min": 0, "max": 2, "default": 1, "step": 0.05},
-      {"id": "turbulence", "label": "Turbulence", "min": 0, "max": 2, "default": 1, "step": 0.05},
-      {"id": "spread", "label": "Spread", "min": 0, "max": 1, "default": 0.5, "step": 0.05},
-      {"id": "wind", "label": "Wind", "min": -1, "max": 1, "default": 0.1, "step": 0.05}
+      {
+        "id": "buoyancy",
+        "label": "Rising speed",
+        "min": 0,
+        "max": 2,
+        "default": 1,
+        "step": 0.05
+      },
+      {
+        "id": "turbulence",
+        "label": "Turbulence",
+        "min": 0,
+        "max": 2,
+        "default": 1,
+        "step": 0.05
+      },
+      {
+        "id": "spread",
+        "label": "Spread",
+        "min": 0,
+        "max": 1,
+        "default": 0.5,
+        "step": 0.05
+      },
+      {
+        "id": "wind",
+        "label": "Wind",
+        "min": -1,
+        "max": 1,
+        "default": 0.1,
+        "step": 0.05
+      }
     ]
   },
   "clouds": {
     "name": "Clouds",
     "principle": "Wind carries the clouds, faster at height than near the horizon (wind shear), while convection slowly makes their tops billow and change shape.",
     "params": [
-      {"id": "wind", "label": "Wind", "min": -1.5, "max": 1.5, "default": 0.6, "step": 0.05},
-      {"id": "shear", "label": "Wind shear", "min": 0, "max": 1, "default": 0.5, "step": 0.05},
-      {"id": "cover", "label": "Cloud cover", "min": 0, "max": 1, "default": 0.5, "step": 0.05},
-      {"id": "billow", "label": "Billowing", "min": 0, "max": 1, "default": 0.5, "step": 0.05}
+      {
+        "id": "wind",
+        "label": "Wind",
+        "min": -1.5,
+        "max": 1.5,
+        "default": 0.6,
+        "step": 0.05
+      },
+      {
+        "id": "shear",
+        "label": "Wind shear",
+        "min": 0,
+        "max": 1,
+        "default": 0.5,
+        "step": 0.05
+      },
+      {
+        "id": "cover",
+        "label": "Cloud cover",
+        "min": 0,
+        "max": 1,
+        "default": 0.5,
+        "step": 0.05
+      },
+      {
+        "id": "billow",
+        "label": "Billowing",
+        "min": 0,
+        "max": 1,
+        "default": 0.5,
+        "step": 0.05
+      }
     ]
   },
   "sand": {
     "name": "Wind on dunes",
     "principle": "Wind drives saltation: sand grains hop downwind, piling up into ripples that creep along the dune faces and blowing off the sharp crests in gusty streamers. The dunes have irregular, sinuous crests with steep, shaded slip faces.",
     "params": [
-      {"id": "wind", "label": "Wind", "min": 0, "max": 2, "default": 1, "step": 0.05},
-      {"id": "gusts", "label": "Gusts", "min": 0, "max": 1, "default": 0.5, "step": 0.05},
-      {"id": "dunes", "label": "Dune height", "min": 0.3, "max": 1.5, "default": 1, "step": 0.05},
-      {"id": "ripples", "label": "Ripples", "min": 0, "max": 1, "default": 0.6, "step": 0.05},
-      {"id": "sun", "label": "Sun height", "min": 0.1, "max": 1, "default": 0.35, "step": 0.05}
+      {
+        "id": "wind",
+        "label": "Wind",
+        "min": 0,
+        "max": 2,
+        "default": 1,
+        "step": 0.05
+      },
+      {
+        "id": "gusts",
+        "label": "Gusts",
+        "min": 0,
+        "max": 1,
+        "default": 0.5,
+        "step": 0.05
+      },
+      {
+        "id": "dunes",
+        "label": "Dune height",
+        "min": 0.3,
+        "max": 1.5,
+        "default": 1,
+        "step": 0.05
+      },
+      {
+        "id": "ripples",
+        "label": "Ripples",
+        "min": 0,
+        "max": 1,
+        "default": 0.6,
+        "step": 0.05
+      },
+      {
+        "id": "sun",
+        "label": "Sun height",
+        "min": 0.1,
+        "max": 1,
+        "default": 0.35,
+        "step": 0.05
+      }
     ]
   },
   "leaves": {
     "name": "Leaves in the wind",
     "principle": "Each leaf is a damped spring pushed by gusts: it bends with the wind and flutters at its own natural frequency, so no two leaves move in step.",
     "params": [
-      {"id": "wind", "label": "Wind", "min": 0, "max": 2, "default": 1, "step": 0.05},
-      {"id": "gusts", "label": "Gusts", "min": 0, "max": 1, "default": 0.5, "step": 0.05},
-      {"id": "stiffness", "label": "Stiffness", "min": 0, "max": 1, "default": 0.5, "step": 0.05}
+      {
+        "id": "wind",
+        "label": "Wind",
+        "min": 0,
+        "max": 2,
+        "default": 1,
+        "step": 0.05
+      },
+      {
+        "id": "gusts",
+        "label": "Gusts",
+        "min": 0,
+        "max": 1,
+        "default": 0.5,
+        "step": 0.05
+      },
+      {
+        "id": "stiffness",
+        "label": "Stiffness",
+        "min": 0,
+        "max": 1,
+        "default": 0.5,
+        "step": 0.05
+      }
     ]
   },
   "particles": {
     "name": "Particle streams",
     "principle": "Particles ride the streamlines of a divergence-free flow. Two streams meet head-on and roll into a turbulent mixing layer where they collide.",
     "params": [
-      {"id": "flow", "label": "Flow speed", "min": 0.3, "max": 2, "default": 1, "step": 0.05},
-      {"id": "turbulence", "label": "Turbulence", "min": 0, "max": 2, "default": 1, "step": 0.05},
-      {"id": "density", "label": "Density", "min": 0.3, "max": 2, "default": 1, "step": 0.05}
+      {
+        "id": "flow",
+        "label": "Flow speed",
+        "min": 0.3,
+        "max": 2,
+        "default": 1,
+        "step": 0.05
+      },
+      {
+        "id": "turbulence",
+        "label": "Turbulence",
+        "min": 0,
+        "max": 2,
+        "default": 1,
+        "step": 0.05
+      },
+      {
+        "id": "density",
+        "label": "Density",
+        "min": 0.3,
+        "max": 2,
+        "default": 1,
+        "step": 0.05
+      }
     ]
   },
   "vectorfield": {
     "name": "Vector field",
     "principle": "Arrows sample a divergence-free velocity field: each shows the flow's direction and speed at its point.",
     "params": [
-      {"id": "turbulence", "label": "Turbulence", "min": 0, "max": 2, "default": 1, "step": 0.05},
-      {"id": "grid", "label": "Grid size", "min": 0.5, "max": 2, "default": 1, "step": 0.05}
+      {
+        "id": "turbulence",
+        "label": "Turbulence",
+        "min": 0,
+        "max": 2,
+        "default": 1,
+        "step": 0.05
+      },
+      {
+        "id": "grid",
+        "label": "Grid size",
+        "min": 0.5,
+        "max": 2,
+        "default": 1,
+        "step": 0.05
+      }
     ]
   },
   "waves": {
     "name": "Interference",
     "principle": "Waves from several moving sources add together (superposition): where crests meet they reinforce, where a crest meets a trough they cancel.",
     "params": [
-      {"id": "wavelength", "label": "Wavelength", "min": 0.5, "max": 2, "default": 1, "step": 0.05},
-      {"id": "sources", "label": "Source orbit", "min": 0.2, "max": 1.5, "default": 0.9, "step": 0.05}
+      {
+        "id": "wavelength",
+        "label": "Wavelength",
+        "min": 0.5,
+        "max": 2,
+        "default": 1,
+        "step": 0.05
+      },
+      {
+        "id": "sources",
+        "label": "Source orbit",
+        "min": 0.2,
+        "max": 1.5,
+        "default": 0.9,
+        "step": 0.05
+      }
     ]
   },
   "spiral": {
     "name": "Logarithmic spiral",
     "principle": "Self-similarity: the pattern repeats exactly when scaled by the golden ratio cubed, and each loop zooms in by exactly that much, so the zoom never ends.",
     "params": [
-      {"id": "arms", "label": "Arms", "min": 2, "max": 9, "default": 5, "step": 1},
-      {"id": "twist", "label": "Twist", "min": 0.5, "max": 2, "default": 1, "step": 0.05}
+      {
+        "id": "arms",
+        "label": "Arms",
+        "min": 2,
+        "max": 9,
+        "default": 5,
+        "step": 1
+      },
+      {
+        "id": "twist",
+        "label": "Twist",
+        "min": 0.5,
+        "max": 2,
+        "default": 1,
+        "step": 0.05
+      }
     ]
   },
   "swirl": {
@@ -128,8 +450,22 @@
     "image": true,
     "principle": "The picture is carried by slow, divergence-free currents (curl noise), advected with the two-phase flow-map method so it never smears away.",
     "params": [
-      {"id": "eddies", "label": "Eddy size", "min": 0.3, "max": 2, "default": 1, "step": 0.05},
-      {"id": "drift", "label": "Drift", "min": -1, "max": 1, "default": 0, "step": 0.05}
+      {
+        "id": "eddies",
+        "label": "Eddy size",
+        "min": 0.3,
+        "max": 2,
+        "default": 1,
+        "step": 0.05
+      },
+      {
+        "id": "drift",
+        "label": "Drift",
+        "min": -1,
+        "max": 1,
+        "default": 0,
+        "step": 0.05
+      }
     ]
   },
   "ripple": {
@@ -137,8 +473,22 @@
     "image": true,
     "principle": "The picture is seen through water: refraction bends it by the slope of the surface, where rings spread from points that drift about.",
     "params": [
-      {"id": "rings", "label": "Ring size", "min": 0.5, "max": 2, "default": 1, "step": 0.05},
-      {"id": "breeze", "label": "Breeze", "min": 0, "max": 1, "default": 0.5, "step": 0.05}
+      {
+        "id": "rings",
+        "label": "Ring size",
+        "min": 0.5,
+        "max": 2,
+        "default": 1,
+        "step": 0.05
+      },
+      {
+        "id": "breeze",
+        "label": "Breeze",
+        "min": 0,
+        "max": 1,
+        "default": 0.5,
+        "step": 0.05
+      }
     ]
   },
   "sway": {
@@ -146,8 +496,422 @@
     "image": true,
     "principle": "Wind pushes the picture like grass or leaves: gusts sweep across, more at the top than the bottom, and the detail flutters.",
     "params": [
-      {"id": "wind", "label": "Wind", "min": 0, "max": 2, "default": 1, "step": 0.05},
-      {"id": "flutter", "label": "Flutter", "min": 0, "max": 1, "default": 0.5, "step": 0.05}
+      {
+        "id": "wind",
+        "label": "Wind",
+        "min": 0,
+        "max": 2,
+        "default": 1,
+        "step": 0.05
+      },
+      {
+        "id": "flutter",
+        "label": "Flutter",
+        "min": 0,
+        "max": 1,
+        "default": 0.5,
+        "step": 0.05
+      }
+    ]
+  },
+  "pendulums": {
+    "name": "Pendulum wave",
+    "principle": "Simple pendulums of carefully chosen lengths: a pendulum's period is 2π√(L/g), so in one loop the first swings K times, the next K+1, and so on. They drift out of step into waves and snakes and come back into line exactly as the loop ends.",
+    "params": [
+      {
+        "id": "count",
+        "label": "Pendulums",
+        "min": 6,
+        "max": 24,
+        "default": 15,
+        "step": 1
+      },
+      {
+        "id": "swing",
+        "label": "Swing",
+        "min": 0.2,
+        "max": 1,
+        "default": 0.7,
+        "step": 0.05
+      },
+      {
+        "id": "trails",
+        "label": "Trails",
+        "min": 0,
+        "max": 1,
+        "default": 0.6,
+        "step": 0.05
+      },
+      {
+        "id": "cycles",
+        "label": "Swings per loop",
+        "min": 5,
+        "max": 30,
+        "default": 12,
+        "step": 1
+      }
+    ]
+  },
+  "phyllotaxis": {
+    "name": "Phyllotaxis",
+    "principle": "Seeds in a sunflower head: Vogel's model places seed n at angle n × the golden angle (137.5°) and radius ∝ √n, so they pack without gaps and show Fibonacci numbers of spirals. The angle breathes a little around the golden angle, so the spiral arms gather and dissolve.",
+    "params": [
+      {
+        "id": "morph",
+        "label": "Spiral morphing",
+        "min": 0,
+        "max": 2,
+        "default": 1,
+        "step": 0.05
+      },
+      {
+        "id": "angle",
+        "label": "Angle offset",
+        "min": -1,
+        "max": 1,
+        "default": 0,
+        "step": 0.05
+      },
+      {
+        "id": "seeds",
+        "label": "Seed size",
+        "min": 0.2,
+        "max": 1.5,
+        "default": 0.8,
+        "step": 0.05
+      }
+    ]
+  },
+  "starfield": {
+    "name": "Star flight",
+    "principle": "Perspective: a star at depth z appears at its position divided by z, so stars race outwards and grow as they come close. Layers of stars move a whole layer closer per loop.",
+    "params": [
+      {
+        "id": "speed",
+        "label": "Speed",
+        "min": 1,
+        "max": 4,
+        "default": 1,
+        "step": 1
+      },
+      {
+        "id": "streaks",
+        "label": "Streaks",
+        "min": 0,
+        "max": 1,
+        "default": 0.5,
+        "step": 0.05
+      },
+      {
+        "id": "density",
+        "label": "Density",
+        "min": 0.5,
+        "max": 2,
+        "default": 1,
+        "step": 0.05
+      }
+    ]
+  },
+  "metaballs": {
+    "name": "Metaballs",
+    "principle": "Each ball adds r²/d² to a field, like the potential of a point charge; the surface is where the total passes 1, so blobs merge and split smoothly. The balls move on paths with whole-number frequencies.",
+    "params": [
+      {
+        "id": "balls",
+        "label": "Balls",
+        "min": 3,
+        "max": 8,
+        "default": 6,
+        "step": 1
+      },
+      {
+        "id": "size",
+        "label": "Size",
+        "min": 0.5,
+        "max": 1.6,
+        "default": 1,
+        "step": 0.05
+      },
+      {
+        "id": "glow",
+        "label": "Glow",
+        "min": 0,
+        "max": 1.5,
+        "default": 0.8,
+        "step": 0.05
+      }
+    ]
+  },
+  "pulsegrid": {
+    "name": "Pulse grid",
+    "principle": "A lattice in which each bar's clock runs a little behind its neighbour nearer the middle (a phase delay proportional to distance), so a wave of quarter turns spreads outwards. Every move is eased, so the bars pause on each beat.",
+    "params": [
+      {
+        "id": "delay",
+        "label": "Wave spread",
+        "min": 0,
+        "max": 1.5,
+        "default": 0.6,
+        "step": 0.05
+      },
+      {
+        "id": "stretch",
+        "label": "Stretch",
+        "min": 0,
+        "max": 1,
+        "default": 0.5,
+        "step": 0.05
+      },
+      {
+        "id": "ease",
+        "label": "Easing",
+        "min": 0,
+        "max": 1,
+        "default": 0.6,
+        "step": 0.05
+      },
+      {
+        "id": "cells",
+        "label": "Cells",
+        "min": 0.5,
+        "max": 2,
+        "default": 1,
+        "step": 0.05
+      }
+    ]
+  },
+  "tusi": {
+    "name": "Tusi couple",
+    "principle": "Al-Tusi's couple (1247): each dot moves only back and forth along a straight line, in simple harmonic motion, each a little behind the last; together they form a circle rolling inside a circle twice its size.",
+    "params": [
+      {
+        "id": "lines",
+        "label": "Lines",
+        "min": 2,
+        "max": 16,
+        "default": 8,
+        "step": 1
+      },
+      {
+        "id": "trails",
+        "label": "Trails",
+        "min": 0,
+        "max": 1,
+        "default": 0.5,
+        "step": 0.05
+      },
+      {
+        "id": "size",
+        "label": "Dot size",
+        "min": 0.4,
+        "max": 1.6,
+        "default": 1,
+        "step": 0.05
+      },
+      {
+        "id": "cycles",
+        "label": "Trips per loop",
+        "min": 1,
+        "max": 4,
+        "default": 1,
+        "step": 1
+      }
+    ]
+  },
+  "moire": {
+    "name": "Moiré",
+    "principle": "Two sets of concentric rings combined with exclusive or: their interference shows large, slow fringes, the visual cousin of the beat between two close notes. One set circles the other.",
+    "params": [
+      {
+        "id": "rings",
+        "label": "Ring density",
+        "min": 0.5,
+        "max": 2,
+        "default": 1,
+        "step": 0.05
+      },
+      {
+        "id": "orbit",
+        "label": "Orbit",
+        "min": 0.1,
+        "max": 1.5,
+        "default": 0.7,
+        "step": 0.05
+      },
+      {
+        "id": "turns",
+        "label": "Turns per loop",
+        "min": 1,
+        "max": 3,
+        "default": 1,
+        "step": 1
+      }
+    ]
+  },
+  "hexswell": {
+    "name": "Hex swell",
+    "principle": "A hexagonal lattice in perspective, lifted by a travelling wave: the swell passes beneath it, raising the cells where it goes.",
+    "params": [
+      {
+        "id": "swell",
+        "label": "Swell",
+        "min": 0,
+        "max": 2,
+        "default": 1,
+        "step": 0.05
+      },
+      {
+        "id": "cellsize",
+        "label": "Cell size",
+        "min": 0.5,
+        "max": 2,
+        "default": 1,
+        "step": 0.05
+      },
+      {
+        "id": "path",
+        "label": "Path",
+        "min": 0.3,
+        "max": 1.5,
+        "default": 1,
+        "step": 0.05
+      }
+    ]
+  },
+  "sierpinski": {
+    "name": "Sierpiński zoom",
+    "principle": "Self-similarity: the Sierpiński triangle is three half-size copies of itself, so zooming into a corner by two shows exactly the same picture. Each loop zooms in by two: an endless zoom.",
+    "params": [
+      {
+        "id": "spin",
+        "label": "Turns per loop",
+        "min": 0,
+        "max": 2,
+        "default": 0,
+        "step": 1
+      },
+      {
+        "id": "depth",
+        "label": "Levels",
+        "min": 3,
+        "max": 10,
+        "default": 8,
+        "step": 1
+      },
+      {
+        "id": "glow",
+        "label": "Glow",
+        "min": 0,
+        "max": 1.5,
+        "default": 0.6,
+        "step": 0.05
+      }
+    ]
+  },
+  "knot": {
+    "name": "Torus knot",
+    "principle": "A curve wound p times around a doughnut's axis and q times through its hole; when p and q share no factor it ties a true knot (2 and 3 is the trefoil). It turns in 3D with a ripple running along it.",
+    "params": [
+      {
+        "id": "winds",
+        "label": "Winds (p)",
+        "min": 2,
+        "max": 5,
+        "default": 2,
+        "step": 1
+      },
+      {
+        "id": "loops",
+        "label": "Loops (q)",
+        "min": 3,
+        "max": 7,
+        "default": 3,
+        "step": 1
+      },
+      {
+        "id": "ripple",
+        "label": "Ripple",
+        "min": 0,
+        "max": 1,
+        "default": 0.3,
+        "step": 0.05
+      },
+      {
+        "id": "thickness",
+        "label": "Thickness",
+        "min": 0.4,
+        "max": 2,
+        "default": 1,
+        "step": 0.05
+      }
+    ]
+  },
+  "polyhedron": {
+    "name": "Star polyhedron",
+    "principle": "Kepler's stella octangula: the two tetrahedra that fit on alternate corners of a cube, turning in 3D with perspective.",
+    "params": [
+      {
+        "id": "spin",
+        "label": "Turns per loop",
+        "min": 1,
+        "max": 3,
+        "default": 1,
+        "step": 1
+      },
+      {
+        "id": "tilt",
+        "label": "Tilt",
+        "min": 0,
+        "max": 1,
+        "default": 0.5,
+        "step": 0.05
+      },
+      {
+        "id": "perspective",
+        "label": "Perspective",
+        "min": 0,
+        "max": 1.5,
+        "default": 0.8,
+        "step": 0.05
+      }
+    ]
+  },
+  "ripplerings": {
+    "name": "Ripple rings",
+    "principle": "Rings on water seen at an angle, lifted by circular waves h = A sin(kr − ωt) running outwards, with ripples around each ring; the waves move a whole number of wavelengths per loop.",
+    "params": [
+      {
+        "id": "height",
+        "label": "Wave height",
+        "min": 0,
+        "max": 1.5,
+        "default": 0.8,
+        "step": 0.05
+      },
+      {
+        "id": "tilt",
+        "label": "View angle",
+        "min": 0,
+        "max": 1,
+        "default": 0.5,
+        "step": 0.05
+      },
+      {
+        "id": "ripples",
+        "label": "Ripples per ring",
+        "min": 0,
+        "max": 8,
+        "default": 5,
+        "step": 1
+      },
+      {
+        "id": "rings",
+        "label": "Rings",
+        "min": 6,
+        "max": 20,
+        "default": 14,
+        "step": 1
+      }
     ]
   }
 }

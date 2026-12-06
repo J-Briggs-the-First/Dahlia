@@ -1,0 +1,16 @@
+{
+  "fluidity": 1,
+  "name": "Pendulum Wave",
+  "description": "Fifteen pendulums falling in and out of step.",
+  "preset": "pendulums",
+  "loop": 30,
+  "scale": 1.6,
+  "intensity": 1.0,
+  "seed": 0,
+  "colors": [
+    "#14121a",
+    "#4a4458",
+    "#ff4f9a",
+    "#45c8ff"
+  ]
+}
