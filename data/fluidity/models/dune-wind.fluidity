@@ -4,7 +4,7 @@
   "description": "Wind over desert dunes, with sand blowing off the crests.",
   "preset": "sand",
   "loop": 20,
-  "scale": 4.0,
+  "scale": 2.2,
   "intensity": 1.0,
   "seed": 3,
   "colors": [

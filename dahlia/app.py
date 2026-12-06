@@ -86,6 +86,7 @@ OPTIONS = [
     ("open-dialog", "o", "Show the Open dialog"),
     ("settings", "", "Show Settings"),
     ("fluidity-settings", "", "Show Settings ▸ Fluidity (the desktop in motion)"),
+    ("studio", "", "Open Fluidity Studio (with a .fluidity file, or a picture or GIF for inspiration)"),
     ("starred", "", "Open your starred images (add -s -f for a fullscreen slideshow)"),
     ("pin", "p", "Pin FILEs as Important (doesn't open them)"),
     ("unpin", "u", "Unpin FILEs"),
@@ -171,6 +172,7 @@ class DahliaApp(Gtk.Application):
         for name, fn in (("about", self._about), ("shortcuts", self._shortcuts),
                          ("settings", self._settings), ("quit", self._quit),
                          ("fluidity", lambda: self._settings("fluidity")),
+                         ("studio", lambda: self.open_studio()),
                          ("new-window", self._new_window_from_active),
                          ("starred-slideshow", self._starred_slideshow)):
             action = Gio.SimpleAction.new(name, None)
@@ -312,6 +314,14 @@ class DahliaApp(Gtk.Application):
                 GLib.idle_add(lambda: win.start_slideshow() and False)
             return 0
 
+        if opts.contains("studio"):
+            target = paths[0] if paths else None
+            if target and target.lower().endswith(".fluidity"):
+                self.open_studio(path=target)
+            else:
+                self.open_studio(inspire=target)
+            return 0
+
         if opts.contains("settings") or opts.contains("fluidity-settings"):
             win = self.window or self.new_window()
             win.present()
@@ -355,6 +365,14 @@ class DahliaApp(Gtk.Application):
 
     def _about(self):
         self._settings("about")
+
+    def open_studio(self, path=None, inspire=None):
+        """Fluidity Studio: open PATH (a .fluidity file), or start a scene
+        inspired by INSPIRE (a picture or GIF)."""
+        from .studio import StudioWindow
+        win = StudioWindow(self, self.settings, path=path, inspire=inspire)
+        win.present()
+        return win
 
     def open_fluidity_model(self, path):
         """A .fluidity file was opened: add it to your models and show it."""
@@ -410,6 +428,11 @@ class DahliaApp(Gtk.Application):
                       and w is not self.settings_window]
             for i, dialog in enumerate(others):
                 save_widget_png(dialog, f"{stem}-dialog{i}.png")
+            tools = [w for w in self.get_windows()
+                     if w.get_visible() and not isinstance(w, DahliaWindow)
+                     and w is not self.settings_window and w.get_transient_for() is None]
+            for i, other in enumerate(tools):          # Fluidity Studio …
+                save_widget_png(other, f"{stem}-window{i}.png")
             return win.save_screenshot(shot)
 
         def on_signal():
@@ -419,20 +442,35 @@ class DahliaApp(Gtk.Application):
             # Snapshot straight after GTK paints a frame: before that a window
             # that is about to redraw (an animation, say) has nothing to give.
             clock = win.get_frame_clock()
-            tries = {"left": 30}
+            tries = {"left": 30, "done": False}
+
+            def finish(ok):
+                tries["done"] = True
+                if handler and clock is not None:
+                    clock.disconnect(handler)
+                print(f"dahlia: screenshot {'saved' if ok else 'FAILED'}: {shot}",
+                      file=sys.stderr, flush=True)
 
             def after_paint(_clock):
+                if tries["done"]:
+                    return
                 ok = capture(win)
                 tries["left"] -= 1
                 if ok or tries["left"] <= 0:
-                    clock.disconnect(handler)
-                    print(f"dahlia: screenshot {'saved' if ok else 'FAILED'}: {shot}",
-                          file=sys.stderr, flush=True)
+                    finish(ok)
                 else:
                     win.queue_draw()
 
-            handler = clock.connect("after-paint", after_paint)
+            def fallback():
+                # no frame came (a window that isn't being drawn just now):
+                # the capture renders the widgets itself, so take it anyway
+                if not tries["done"]:
+                    finish(capture(win))
+                return False
+
+            handler = clock.connect("after-paint", after_paint) if clock is not None else 0
             win.queue_draw()
+            GLib.timeout_add(1500, fallback)
             return True
 
         GLib.unix_signal_add(GLib.PRIORITY_DEFAULT, signal.SIGUSR1, on_signal)

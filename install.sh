@@ -43,7 +43,7 @@ refresh() {
 }
 
 remove_entry() {  # $1 = app ID
-  rm -f "$APPS/$1.desktop"
+  rm -f "$APPS/$1.desktop" "$APPS/$1.Studio.desktop"
   find "$ICONS" \( -name "$1.*" -o -name "$1-symbolic.*" \) -delete 2>/dev/null || true
 }
 
@@ -141,6 +141,8 @@ for mime in sorted(mimes(source) - mimes(installed) - set(DEFAULT_VIEWER_MIMES))
 PY
 # every Exec line (the app and its New Window / Open / Settings actions)
 sed "s|^Exec=dahlia|Exec=$BIN/dahlia|" "$SRC/data/$APP_ID.desktop" > "$APPS/$APP_ID.desktop"
+# Dahlia Fluidity Studio: its own entry in Activities
+sed "s|^Exec=dahlia|Exec=$BIN/dahlia|" "$SRC/data/$APP_ID.Studio.desktop" > "$APPS/$APP_ID.Studio.desktop"
 refresh
 while read -r mime app; do
   if [[ "$(xdg-mime query default "$mime" 2>/dev/null)" == "$APP_ID.desktop" ]]; then
@@ -167,7 +169,8 @@ if [[ -n "$topbar" ]]; then
   cp "$SRC/data/$APP_ID-symbolic.svg" "$EXT_DIR/icons/dahlia-symbolic.svg"
   # Fluidity: the shaders and models the desktop is drawn with
   mkdir -p "$EXT_DIR/fluidity"
-  cp -r "$SRC/data/fluidity/shaders" "$SRC/data/fluidity/models" "$EXT_DIR/fluidity/"
+  cp -r "$SRC/data/fluidity/shaders" "$SRC/data/fluidity/models" \
+        "$SRC/data/fluidity/presets.json" "$EXT_DIR/fluidity/"
   set_topbar_enabled 1
   echo "Top bar: installed and switched on. It appears the next time GNOME starts:"
   echo "         log out and back in (on X11 you can also press Alt+F2, type r, press Enter)."

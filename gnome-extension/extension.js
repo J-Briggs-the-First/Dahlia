@@ -282,6 +282,10 @@ class DahliaIndicator extends PanelMenu.Button {
             'preferences-desktop-wallpaper-symbolic');
         fluidSettings.connect('activate', () => this._runAction('fluidity', ['--fluidity-settings']));
         this.menu.addMenuItem(fluidSettings);
+        const studio = new PopupMenu.PopupImageMenuItem('Fluidity Studio…',
+            'applications-graphics-symbolic');
+        studio.connect('activate', () => this._runAction('studio', ['--studio']));
+        this.menu.addMenuItem(studio);
         if (this._fluidity?.error) {
             const item = new PopupMenu.PopupMenuItem(`Fluidity: ${this._fluidity.error}`,
                 {reactive: false});

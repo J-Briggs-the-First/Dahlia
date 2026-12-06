@@ -11,9 +11,9 @@ vec4 fl_main(vec2 uv) {
     float phi = 1.61803398875;
     float period = log(phi) * 3.0;                        // one loop zooms in by phi³
     float l = log(r) + u_phase * period;
-    float arms = 5.0;
+    float arms = floor(P_ARMS + 0.5);                    // whole arms: no seam at the cut
     float k = TAU / period;                               // whole turns per period
-    float s1 = sin(arms * a + k * l * 2.0);
+    float s1 = sin(arms * a + k * l * floor(2.0 * P_TWIST + 0.5));
     float s2 = sin(arms * 2.0 * a - k * l * 3.0 + ang);
     float bands = fract(l / period * 3.0);
     float v = 0.5 + 0.35 * s1 + 0.15 * s2 * u_intensity;

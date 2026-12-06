@@ -9,9 +9,9 @@ vec4 fl_main(vec2 uv) {
     float sum = 0.0;
     for (int i = 0; i < 3; i++) {
         float fi = float(i);
-        vec2 src = 0.9 * vec2(cos(ang + fi * 2.094), sin(ang * (fi == 1.0 ? -1.0 : 1.0) + fi * 2.094 + 0.5)) * vec2(1.3, 0.8);
+        vec2 src = P_SOURCES * vec2(cos(ang + fi * 2.094), sin(ang * (fi == 1.0 ? -1.0 : 1.0) + fi * 2.094 + 0.5)) * vec2(1.3, 0.8);
         float d = length(p - src);
-        float k = 9.0 + fi * 2.0;                         // wavelength per source
+        float k = (9.0 + fi * 2.0) / P_WAVELENGTH;        // wavenumber per source
         sum += sin(d * k - ang * (6.0 + fi * 2.0)) / sqrt(0.4 + d);
     }
     sum *= 0.55 * u_intensity;

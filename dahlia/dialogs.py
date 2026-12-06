@@ -997,9 +997,13 @@ class SettingsWindow(Gtk.Window):
         folder_button = Gtk.Button(icon_name="folder-open-symbolic",
                                    tooltip_text="Open your models folder")
         folder_button.connect("clicked", self._on_models_folder)
+        studio_button = Gtk.Button(label="Fluidity Studio…")
+        studio_button.connect("clicked", lambda *_: self.get_transient_for().get_application()
+                              .open_studio())
         buttons = Gtk.Box(spacing=6, halign=Gtk.Align.END, margin_top=6)
         buttons.append(folder_button)
         buttons.append(import_button)
+        buttons.append(studio_button)
 
         page = self._page(
             self.fl_preview, self.fl_name, self.fl_desc, intro,

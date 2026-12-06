@@ -8,11 +8,11 @@ vec4 fl_main(vec2 uv) {
     vec2 p = fl_space(uv);
     vec2 per = vec2(1000.0);
     vec2 v = fl_curl(p * 0.45 + vec2(3.0, 1.0), per, ang);
-    vec2 q = p + 0.35 * u_intensity * v;
+    vec2 q = p + 0.35 * u_intensity * P_TURBULENCE * v;
     float w = fl_fbm3(q * 0.9 + vec2(5.2, 1.3), per, -ang);
     float d = fl_fbm5(q * 1.3 + 1.6 * w, per, ang);
     // the cloud's outline: soft, larger in the middle, breathing over the loop
-    float shape = 0.42 - length((uv - vec2(0.48, 0.42)) * vec2(1.0, 1.35))
+    float shape = 0.25 + 0.34 * P_SPREAD - length((uv - vec2(0.48, 0.42)) * vec2(1.0, 1.35))
                 + 0.05 * sin(ang) + 0.3 * w;
     float dens = smoothstep(0.0, 0.3, shape + d * 0.7);
     // light from above-right: brighter where the density rises that way

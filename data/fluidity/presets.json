@@ -1,0 +1,153 @@
+{
+  "water": {
+    "name": "Ocean water",
+    "principle": "Deep-water waves obey the dispersion relation ω² = g·k: long waves travel faster than short ones. The surface is a sum of waves, each with a random phase and a direction spread around the wind, and each completing a whole number of cycles per loop, so the sea loops exactly.",
+    "params": [
+      {"id": "wind", "label": "Wind direction", "min": -1, "max": 1, "default": 0.15, "step": 0.05},
+      {"id": "height", "label": "Wave height", "min": 0.2, "max": 2, "default": 1, "step": 0.05},
+      {"id": "spread", "label": "Direction spread", "min": 0, "max": 1, "default": 0.45, "step": 0.05},
+      {"id": "choppiness", "label": "Choppiness", "min": 0, "max": 1.5, "default": 0.6, "step": 0.05},
+      {"id": "ripples", "label": "Small ripples", "min": 0, "max": 1, "default": 0.5, "step": 0.05},
+      {"id": "glints", "label": "Glints", "min": 0, "max": 2, "default": 1, "step": 0.05}
+    ]
+  },
+  "ink": {
+    "name": "Ink in water",
+    "principle": "Dye is carried by an incompressible (divergence-free) flow, so it folds and curls without gaining or losing volume, while the cloud slowly spreads.",
+    "params": [
+      {"id": "turbulence", "label": "Turbulence", "min": 0, "max": 2, "default": 1, "step": 0.05},
+      {"id": "spread", "label": "Spread", "min": 0, "max": 1, "default": 0.5, "step": 0.05}
+    ]
+  },
+  "lines": {
+    "name": "Streamlines",
+    "principle": "The lines are contours of a stream function, so they are exactly the paths an incompressible fluid follows. Where the flow speeds up, they crowd together.",
+    "params": [
+      {"id": "turbulence", "label": "Turbulence", "min": 0, "max": 2, "default": 0.8, "step": 0.05},
+      {"id": "density", "label": "Line density", "min": 0.3, "max": 2, "default": 1, "step": 0.05},
+      {"id": "drift", "label": "Drift", "min": -1, "max": 1, "default": 0.25, "step": 0.05}
+    ]
+  },
+  "rain": {
+    "name": "Rain",
+    "principle": "Gravity: every drop falls at its terminal velocity, which grows with its size (Gunn & Kinzer), so big drops fall faster and leave longer streaks. Wind tilts each drop by its own speed, and gusts sway the rain. Sizes, positions and brightness are random for every drop.",
+    "params": [
+      {"id": "heaviness", "label": "Heaviness", "min": 0.2, "max": 2, "default": 1, "step": 0.05},
+      {"id": "dropsize", "label": "Drop size", "min": 0.3, "max": 2, "default": 1, "step": 0.05},
+      {"id": "wind", "label": "Wind", "min": -1, "max": 1, "default": 0.25, "step": 0.05},
+      {"id": "gusts", "label": "Gusts", "min": 0, "max": 1, "default": 0.4, "step": 0.05},
+      {"id": "depth", "label": "Depth of field", "min": 0, "max": 1, "default": 0.6, "step": 0.05},
+      {"id": "sway", "label": "Leaves swaying", "min": 0, "max": 1, "default": 0.4, "step": 0.05}
+    ]
+  },
+  "lava": {
+    "name": "Lava flow",
+    "principle": "Lava is a viscous fluid in a channel: it moves fastest in the middle and slowest at the banks (Poiseuille flow), which shears the crust into plates and long seams. The more viscous, the smoother and slower the flow.",
+    "params": [
+      {"id": "flow", "label": "Flow speed", "min": 0, "max": 2, "default": 1, "step": 0.05},
+      {"id": "viscosity", "label": "Viscosity", "min": 0, "max": 1, "default": 0.6, "step": 0.05},
+      {"id": "crust", "label": "Crust", "min": 0, "max": 1, "default": 0.5, "step": 0.05},
+      {"id": "glow", "label": "Glow", "min": 0.3, "max": 2, "default": 1, "step": 0.05}
+    ]
+  },
+  "smoke": {
+    "name": "Smoke",
+    "principle": "Buoyancy: warm smoke rises, and as it rises it mixes with the air and turns turbulent, curling into eddies and spreading out.",
+    "params": [
+      {"id": "buoyancy", "label": "Rising speed", "min": 0, "max": 2, "default": 1, "step": 0.05},
+      {"id": "turbulence", "label": "Turbulence", "min": 0, "max": 2, "default": 1, "step": 0.05},
+      {"id": "spread", "label": "Spread", "min": 0, "max": 1, "default": 0.5, "step": 0.05},
+      {"id": "wind", "label": "Wind", "min": -1, "max": 1, "default": 0.1, "step": 0.05}
+    ]
+  },
+  "clouds": {
+    "name": "Clouds",
+    "principle": "Wind carries the clouds, faster at height than near the horizon (wind shear), while convection slowly makes their tops billow and change shape.",
+    "params": [
+      {"id": "wind", "label": "Wind", "min": -1.5, "max": 1.5, "default": 0.6, "step": 0.05},
+      {"id": "shear", "label": "Wind shear", "min": 0, "max": 1, "default": 0.5, "step": 0.05},
+      {"id": "cover", "label": "Cloud cover", "min": 0, "max": 1, "default": 0.5, "step": 0.05},
+      {"id": "billow", "label": "Billowing", "min": 0, "max": 1, "default": 0.5, "step": 0.05}
+    ]
+  },
+  "sand": {
+    "name": "Wind on dunes",
+    "principle": "Wind drives saltation: sand grains hop downwind, piling up into ripples that creep along the dune faces and blowing off the sharp crests in gusty streamers. The dunes have irregular, sinuous crests with steep, shaded slip faces.",
+    "params": [
+      {"id": "wind", "label": "Wind", "min": 0, "max": 2, "default": 1, "step": 0.05},
+      {"id": "gusts", "label": "Gusts", "min": 0, "max": 1, "default": 0.5, "step": 0.05},
+      {"id": "dunes", "label": "Dune height", "min": 0.3, "max": 1.5, "default": 1, "step": 0.05},
+      {"id": "ripples", "label": "Ripples", "min": 0, "max": 1, "default": 0.6, "step": 0.05},
+      {"id": "sun", "label": "Sun height", "min": 0.1, "max": 1, "default": 0.35, "step": 0.05}
+    ]
+  },
+  "leaves": {
+    "name": "Leaves in the wind",
+    "principle": "Each leaf is a damped spring pushed by gusts: it bends with the wind and flutters at its own natural frequency, so no two leaves move in step.",
+    "params": [
+      {"id": "wind", "label": "Wind", "min": 0, "max": 2, "default": 1, "step": 0.05},
+      {"id": "gusts", "label": "Gusts", "min": 0, "max": 1, "default": 0.5, "step": 0.05},
+      {"id": "stiffness", "label": "Stiffness", "min": 0, "max": 1, "default": 0.5, "step": 0.05}
+    ]
+  },
+  "particles": {
+    "name": "Particle streams",
+    "principle": "Particles ride the streamlines of a divergence-free flow. Two streams meet head-on and roll into a turbulent mixing layer where they collide.",
+    "params": [
+      {"id": "flow", "label": "Flow speed", "min": 0.3, "max": 2, "default": 1, "step": 0.05},
+      {"id": "turbulence", "label": "Turbulence", "min": 0, "max": 2, "default": 1, "step": 0.05},
+      {"id": "density", "label": "Density", "min": 0.3, "max": 2, "default": 1, "step": 0.05}
+    ]
+  },
+  "vectorfield": {
+    "name": "Vector field",
+    "principle": "Arrows sample a divergence-free velocity field: each shows the flow's direction and speed at its point.",
+    "params": [
+      {"id": "turbulence", "label": "Turbulence", "min": 0, "max": 2, "default": 1, "step": 0.05},
+      {"id": "grid", "label": "Grid size", "min": 0.5, "max": 2, "default": 1, "step": 0.05}
+    ]
+  },
+  "waves": {
+    "name": "Interference",
+    "principle": "Waves from several moving sources add together (superposition): where crests meet they reinforce, where a crest meets a trough they cancel.",
+    "params": [
+      {"id": "wavelength", "label": "Wavelength", "min": 0.5, "max": 2, "default": 1, "step": 0.05},
+      {"id": "sources", "label": "Source orbit", "min": 0.2, "max": 1.5, "default": 0.9, "step": 0.05}
+    ]
+  },
+  "spiral": {
+    "name": "Logarithmic spiral",
+    "principle": "Self-similarity: the pattern repeats exactly when scaled by the golden ratio cubed, and each loop zooms in by exactly that much, so the zoom never ends.",
+    "params": [
+      {"id": "arms", "label": "Arms", "min": 2, "max": 9, "default": 5, "step": 1},
+      {"id": "twist", "label": "Twist", "min": 0.5, "max": 2, "default": 1, "step": 0.05}
+    ]
+  },
+  "swirl": {
+    "name": "Swirl a picture",
+    "image": true,
+    "principle": "The picture is carried by slow, divergence-free currents (curl noise), advected with the two-phase flow-map method so it never smears away.",
+    "params": [
+      {"id": "eddies", "label": "Eddy size", "min": 0.3, "max": 2, "default": 1, "step": 0.05},
+      {"id": "drift", "label": "Drift", "min": -1, "max": 1, "default": 0, "step": 0.05}
+    ]
+  },
+  "ripple": {
+    "name": "Ripple a picture",
+    "image": true,
+    "principle": "The picture is seen through water: refraction bends it by the slope of the surface, where rings spread from points that drift about.",
+    "params": [
+      {"id": "rings", "label": "Ring size", "min": 0.5, "max": 2, "default": 1, "step": 0.05},
+      {"id": "breeze", "label": "Breeze", "min": 0, "max": 1, "default": 0.5, "step": 0.05}
+    ]
+  },
+  "sway": {
+    "name": "Sway a picture",
+    "image": true,
+    "principle": "Wind pushes the picture like grass or leaves: gusts sweep across, more at the top than the bottom, and the detail flutters.",
+    "params": [
+      {"id": "wind", "label": "Wind", "min": 0, "max": 2, "default": 1, "step": 0.05},
+      {"id": "flutter", "label": "Flutter", "min": 0, "max": 1, "default": 0.5, "step": 0.05}
+    ]
+  }
+}

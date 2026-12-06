@@ -16,6 +16,8 @@ A model is a small JSON file with the extension .fluidity:
       "intensity": 1.0,            strength of the motion
       "seed": 0,                   varies the pattern
       "colors": ["#…", "#…", "#…", "#…"],
+      "physics": {"wind": 0.3, …}, the preset's own physical settings
+                                   (data/fluidity/presets.json lists them)
       "image": "picture.jpg"       for picture presets: a file next to the model,
     }                              or an absolute path
 
@@ -42,8 +44,21 @@ BUILTIN_MODELS = os.path.join(FLUIDITY_DIR, "models")
 USER_MODELS = os.path.join(GLib.get_user_data_dir(), "dahlia", "fluidity")
 EXTENSION = ".fluidity"
 
+PRESETS_FILE = os.path.join(FLUIDITY_DIR, "presets.json")
+
+
+def preset_info():
+    """Every preset: its name, the physical principle it follows, and its
+    physics settings (id, label, min, max, default), from presets.json."""
+    try:
+        with open(PRESETS_FILE, encoding="utf-8") as fh:
+            return json.load(fh)
+    except (OSError, ValueError):
+        return {}
+
+
 # Presets that move a picture rather than draw one.
-IMAGE_PRESETS = {"swirl", "ripple", "sway"}
+IMAGE_PRESETS = {k for k, v in preset_info().items() if v.get("image")}
 WALLPAPER = "wallpaper"          # the model id for "animate my current wallpaper"
 MOTIONS = [("swirl", "Swirl", "Currents slowly swirl the picture, like ink in water"),
            ("ripple", "Ripple", "Ripples cross it, as if seen through a pond"),
@@ -60,6 +75,8 @@ uniform vec3 u_c0;
 uniform vec3 u_c1;
 uniform vec3 u_c2;
 uniform vec3 u_c3;
+uniform vec4 u_k0;
+uniform vec4 u_k1;
 #define u_phase u_p.x
 #define u_scale u_p.y
 #define u_intensity u_p.z
@@ -72,12 +89,35 @@ class ModelError(Exception):
 
 
 def presets():
-    """Names of the shaders Dahlia has (every file in shaders/ but common)."""
+    """Names of the presets Dahlia has: listed in presets.json, with a shader."""
     try:
         names = os.listdir(SHADER_DIR)
     except OSError:
         return set()
-    return {n[:-5] for n in names if n.endswith(".glsl") and n != "common.glsl"}
+    shaders = {n[:-5] for n in names if n.endswith(".glsl") and n != "common.glsl"}
+    return shaders & set(preset_info())
+
+
+def physics_defaults(preset):
+    return {p["id"]: float(p["default"]) for p in preset_info().get(preset, {}).get("params", [])}
+
+
+def physics_values(preset, given):
+    """The preset's physics settings: GIVEN where valid (clamped), else defaults."""
+    values = physics_defaults(preset)
+    for p in preset_info().get(preset, {}).get("params", []):
+        v = (given or {}).get(p["id"])
+        if isinstance(v, (int, float)) and not isinstance(v, bool):
+            values[p["id"]] = float(max(p["min"], min(p["max"], v)))
+    return values
+
+
+def physics_defines(preset):
+    """#define P_<ID> u_k0.x … for the preset's settings, in slot order."""
+    out = []
+    for i, p in enumerate(preset_info().get(preset, {}).get("params", [])[:8]):
+        out.append(f"#define P_{p['id'].upper()} u_k{i // 4}.{'xyzw'[i % 4]}")
+    return "\n".join(out) + "\n"
 
 
 def _colour(text):
@@ -120,6 +160,8 @@ def load_model(path):
         "intensity": number("intensity", 1, 0, 3),
         "seed": number("seed", 0, 0, 1000),
         "colors": [_colour(c) for c in colours],
+        "physics": physics_values(preset, data.get("physics") if isinstance(
+            data.get("physics"), dict) else {}),
         "image": None,
     }
     image = data.get("image")
@@ -159,6 +201,39 @@ def models():
     return good, bad
 
 
+def to_hex(rgb):
+    return "#{:02x}{:02x}{:02x}".format(*(round(max(0.0, min(1.0, c)) * 255) for c in rgb))
+
+
+def model_json(model):
+    """A model as the dict saved in a .fluidity file."""
+    data = {"fluidity": 1, "name": model["name"], "description": model.get("description", ""),
+            "preset": model["preset"], "loop": round(model["loop"], 2),
+            "scale": round(model["scale"], 3), "intensity": round(model["intensity"], 3),
+            "seed": round(model["seed"], 3), "colors": [to_hex(c) for c in model["colors"]],
+            "physics": {k: round(v, 3) for k, v in
+                        physics_values(model["preset"], model.get("physics")).items()}}
+    if model["preset"] in IMAGE_PRESETS and model.get("image"):
+        data["image"] = model["image"]
+    return data
+
+
+def seam(model, renderer, size=(160, 90)):
+    """How far the end of the loop is from its start (0 = seamless): the mean
+    colour difference, in 0 … 255 levels, between phase 0 and the last frame."""
+    a = render_frame(model, 0.0, *size, renderer=renderer)
+    b = render_frame(model, 0.9999995, *size, renderer=renderer)
+    da, db = (_texture_bytes(t) for t in (a, b))
+    return sum(abs(x - y) for x, y in zip(da, db)) / max(1, len(da))
+
+
+def _texture_bytes(texture):
+    downloader = Gdk.TextureDownloader.new(texture)
+    downloader.set_format(Gdk.MemoryFormat.R8G8B8)
+    data, _stride = downloader.download_bytes()
+    return data.get_data()
+
+
 def find_model(model_id):
     for path in model_files():
         if os.path.splitext(os.path.basename(path))[0] == model_id:
@@ -172,6 +247,7 @@ def wallpaper_model(motion="swirl"):
             "description": dict((m, d) for m, _l, d in MOTIONS).get(motion, ""),
             "preset": motion if motion in IMAGE_PRESETS else "swirl", "loop": 20.0,
             "scale": 2.5, "intensity": 1.0, "seed": 0.0, "colors": [(0, 0, 0)] * 4,
+            "physics": physics_defaults(motion if motion in IMAGE_PRESETS else "swirl"),
             "image": current_wallpaper()}
 
 
@@ -221,7 +297,7 @@ def shader_source(preset, gsk=True):
              if preset in IMAGE_PRESETS else "")
     main = ("void mainImage(out vec4 fragColor, in vec2 fragCoord, in vec2 resolution, "
             "in vec2 uv) {\n    fragColor = fl_main(vec2(uv.x, 1.0 - uv.y));\n}\n")
-    return UNIFORMS + image + common + "\n" + body + "\n" + main
+    return UNIFORMS + physics_defines(preset) + image + common + "\n" + body + "\n" + main
 
 
 _shaders = {}
@@ -244,9 +320,19 @@ def shader_args(model, phase, width, height):
     b.set_vec4(at("u_p"), Graphene.Vec4().init(phase % 1.0, model["scale"],
                                                 model["intensity"], model["seed"]))
     b.set_vec2(at("u_res"), Graphene.Vec2().init(width, height))
+    k = physics_slots(model)
+    b.set_vec4(at("u_k0"), Graphene.Vec4().init(*k[:4]))
+    b.set_vec4(at("u_k1"), Graphene.Vec4().init(*k[4:]))
     for i, (r, g, bl) in enumerate(model["colors"]):
         b.set_vec3(at(f"u_c{i}"), Graphene.Vec3().init(r, g, bl))
     return b.to_args()
+
+
+def physics_slots(model):
+    """The model's physics settings as the 8 shader slots (u_k0, u_k1)."""
+    values = physics_values(model["preset"], model.get("physics"))
+    slots = [values[p["id"]] for p in preset_info().get(model["preset"], {}).get("params", [])[:8]]
+    return slots + [0.0] * (8 - len(slots))
 
 
 _textures = {}
@@ -332,6 +418,8 @@ class FluidityPreview(Gtk.Widget):
         self._renderer = None
         self._frame = None
         self.error = None
+        self.paused = False
+        self.fixed_phase = 0.0
         self.connect("map", lambda *_: self._run(True))
         self.connect("unmap", lambda *_: self._run(False))
 
@@ -352,15 +440,31 @@ class FluidityPreview(Gtk.Widget):
             self._renderer = None
 
     def _on_tick(self, _widget, clock):
+        if self.paused:
+            return GLib.SOURCE_CONTINUE
         now = clock.get_frame_time()
         if now - self._last >= 1e6 / max(1, self.fps):
             self._last = now
             self._render()
         return GLib.SOURCE_CONTINUE
 
+    def set_paused(self, paused):
+        if paused and not self.paused:
+            self.fixed_phase = self.phase()
+        self.paused = paused
+        self._render()
+
+    def set_phase(self, phase):
+        """Show one moment of the loop (and stop playing)."""
+        self.paused = True
+        self.fixed_phase = phase % 1.0
+        self._render()
+
     def phase(self):
         if self.model is None:
             return 0.0
+        if self.paused:
+            return self.fixed_phase
         seconds = GLib.get_monotonic_time() / 1e6
         return (seconds * self.speed / self.model["loop"]) % 1.0
 

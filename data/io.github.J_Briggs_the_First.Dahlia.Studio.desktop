@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Dahlia Fluidity Studio
+GenericName=Moving Desktop Designer
+Comment=Make and edit Fluidity scenes: the moving desktop backgrounds of Dahlia
+Exec=dahlia --studio %f
+Icon=io.github.J_Briggs_the_First.Dahlia
+Terminal=false
+Categories=Graphics;2DGraphics;
+Keywords=fluidity;live wallpaper;animated;background;desktop;motion;
+StartupNotify=true

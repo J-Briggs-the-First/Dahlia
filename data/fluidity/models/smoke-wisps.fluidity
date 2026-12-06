@@ -5,7 +5,7 @@
   "preset": "smoke",
   "loop": 24,
   "scale": 2.4,
-  "intensity": 1.0,
+  "intensity": 1.4,
   "seed": 5,
   "colors": [
     "#040506",

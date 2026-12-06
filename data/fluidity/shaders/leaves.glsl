@@ -12,8 +12,11 @@ vec3 leaf_layer(vec2 p, float ang, float depth, vec3 col, out float cover) {
         for (int i = -1; i <= 1; i++) {
             vec2 c = cell + vec2(float(i), float(j));
             vec2 h = fl_hash2(c + depth * 17.0);
-            float k = 1.0 + floor(h.x * 3.0);                 // 1, 2 or 3 sways a loop
-            float sway = sin(ang * k + h.y * TAU) * 0.18 * u_intensity;
+            // a damped spring: stiff leaves sway faster and less far
+            float k = 1.0 + floor(h.x * 2.0 + P_STIFFNESS * 2.0);    // sways a loop (natural frequency)
+            float gust = 1.0 + P_GUSTS * sin(ang + c.x * 0.35 + c.y * 0.2);
+            float sway = (sin(ang * k + h.y * TAU) * 0.18 + 0.06) * P_WIND * gust
+                       * (1.2 - 0.7 * P_STIFFNESS) * u_intensity;
             vec2 centre = c + 0.5 + (h - 0.5) * 0.6 + vec2(sway, sway * 0.4);
             float rot = h.x * PI + sway * 2.0;
             vec2 d = p - centre;

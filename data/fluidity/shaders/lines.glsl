@@ -6,7 +6,7 @@
 float lines_psi(vec2 p, float ang) {
     vec2 per = vec2(1000.0);
     vec2 w = vec2(fl_fbm3(p * 0.5 + vec2(2.0, 7.0), per, ang), fl_fbm3(p * 0.5 + vec2(9.0, 3.0), per, -ang));
-    return fl_fbm3(p * 0.7 + 0.8 * w, per, ang) + p.y * 0.25;
+    return fl_fbm3(p * 0.7 + P_TURBULENCE * w, per, ang) + p.y * P_DRIFT;
 }
 
 vec4 fl_main(vec2 uv) {
@@ -15,7 +15,7 @@ vec4 fl_main(vec2 uv) {
     float e = 0.004;
     float psi = lines_psi(p, ang);
     vec2 g = vec2(lines_psi(p + vec2(e, 0.0), ang) - psi, lines_psi(p + vec2(0.0, e), ang) - psi) / e;
-    float density = 110.0;                                // lines per unit of the stream function
+    float density = 110.0 * P_DENSITY;                                // lines per unit of the stream function
     float speed = length(g);
     // distance to the nearest line, in screen units, for even, smooth lines
     float t = abs(fract(psi * density) - 0.5) / (density * max(speed, 1e-4));

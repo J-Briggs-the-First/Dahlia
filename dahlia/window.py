@@ -411,7 +411,8 @@ class DahliaWindow(Gtk.ApplicationWindow):
                 ("Rotate _Left", "win.rotate-left", "<Shift>r"),
                 ("Rotate _Right", "win.rotate-right", "r"),
                 ("Set as _Wallpaper", "win.wallpaper", None),
-                ("_Animate on the Desktop", "win.fluidity-image", None))
+                ("_Animate on the Desktop", "win.fluidity-image", None),
+                ("Make a Fluidity _Scene…", "win.fluidity-studio", None))
         section(("Move to _Trash", "win.trash", "Delete"))
         section(("_Properties", "win.image-properties", "<Ctrl>i"))
         return menu
@@ -668,6 +669,7 @@ class DahliaWindow(Gtk.ApplicationWindow):
             "rename": self.on_rename, "context-menu": self.show_context_menu,
             "toggle-star": self.toggle_pin,
             "fluidity-image": self.on_fluidity_image,
+            "fluidity-studio": lambda: self.get_application().open_studio(inspire=self.current_path),
         }
         for name, fn in simple.items():
             action = Gio.SimpleAction.new(name, None)
@@ -715,7 +717,7 @@ class DahliaWindow(Gtk.ApplicationWindow):
         self._enable("save", has and self.edited is not None)
         current = self.current_path
         for name in ("show-in-folder", "open-with", "trash", "copy-path", "file-properties",
-                     "pin", "rename", "toggle-star", "fluidity-image"):
+                     "pin", "rename", "toggle-star", "fluidity-image", "fluidity-studio"):
             self._enable(name, current is not None)
         self._update_star()
 

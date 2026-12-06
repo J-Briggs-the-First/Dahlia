@@ -1395,7 +1395,21 @@ for m in models:
         fluidity.render_frame(m, ph, 320, 180, r).save_to_png(path)
         frames.append(Image.open(path).convert('RGB'))
     pink = frames[0].getpixel((5, 5)) == (255, 105, 180)
+    # every physics setting must change the picture: its lowest vs its highest
+    dead = []
+    for prm in fluidity.preset_info()[m['preset']]['params']:
+        shots = []
+        for v in (prm['min'], prm['max']):
+            mm = dict(m)
+            mm['physics'] = dict(fluidity.physics_values(m['preset'], m.get('physics')))
+            mm['physics'][prm['id']] = v
+            path = os.path.join(sys.argv[3], f"{m['id']}-{prm['id']}-{v}.png")
+            fluidity.render_frame(mm, 0.3, 160, 90, r).save_to_png(path)
+            shots.append(Image.open(path).convert('RGB'))
+        if max(ImageStat.Stat(ImageChops.difference(*shots)).mean) < 0.05:
+            dead.append(prm['id'])
     out[m['id']] = {
+        'dead': dead,
         'spread': max(ImageStat.Stat(frames[0]).stddev),
         'motion': max(ImageStat.Stat(ImageChops.difference(frames[0], frames[1])).mean),
         'seam': max(ImageStat.Stat(ImageChops.difference(frames[0], frames[2])).mean),
@@ -1458,6 +1472,9 @@ def _check_fluidity(check, image):
     check("…moves", stats and not still, str(still))
     check("…and loops seamlessly: the end of a loop matches its start",
           stats and not seams, ", ".join(seams))
+    dead = [f"{k}: {', '.join(v['dead'])}" for k, v in stats.items() if v.get("dead")]
+    check("every physics setting of every motion changes what you see",
+          stats and not dead, "\n".join(dead))
     shutil.rmtree(tmp, ignore_errors=True)
 
     if not shutil.which("gnome-shell"):
@@ -1475,6 +1492,98 @@ def _check_fluidity(check, image):
           cpu.get("covered", 999) < cpu.get("on", 0) * 0.3 and cpu.get("off", 999) < 5,
           str(cpu))
     shutil.rmtree(os.path.dirname(r["frames"][0]), ignore_errors=True)
+
+
+def _check_studio(check):
+    """Fluidity Studio: inspiration from pictures and GIFs, saving a scene and
+    loading it back, opening the Studio, and exporting a loop."""
+    from PIL import Image, ImageDraw
+    from dahlia import fluidity, inspiration
+    tmp = tempfile.mkdtemp(prefix="dahlia-studio-")
+    rng = __import__("random").Random(1)
+    drops = [(rng.randint(0, 320), rng.randint(0, 200)) for _ in range(120)]
+    frames = []
+    for i in range(12):                                   # rain falling down the picture
+        im = Image.new("RGB", (320, 200), (20, 60, 25))
+        d = ImageDraw.Draw(im)
+        for x, y in drops:
+            yy = (y + i * 14) % 200
+            d.line([(x, yy), (x + 2, yy + 10)], fill=(220, 230, 230), width=2)
+        frames.append(im)
+    rain = os.path.join(tmp, "rain.gif")
+    frames[0].save(rain, save_all=True, append_images=frames[1:], duration=60, loop=0)
+    sky = Image.new("RGB", (640, 200), (60, 120, 200))
+    d = ImageDraw.Draw(sky)
+    for _ in range(25):
+        x, y = rng.randint(0, 640), rng.randint(10, 120)
+        d.ellipse([x, y, x + 90, y + 40], fill=(250, 250, 250))
+    clouds = os.path.join(tmp, "clouds.gif")
+    shots = [sky.crop((i * 12, 0, i * 12 + 320, 200)) for i in range(16)]   # view pans right
+    shots[0].save(clouds, save_all=True, append_images=shots[1:], duration=100, loop=0)
+    a, b = inspiration.analyse(rain), inspiration.analyse(clouds)
+    check("Studio inspiration: a GIF of falling rain is read as rain, falling",
+          a["preset"] == "rain" and a["motion"]["dy"] > 0.2, str(a["motion"]))
+    check("…a panning sky as clouds, with the wind the way they drift",
+          b["preset"] == "clouds" and b["motion"]["dx"] < -0.1 and b["physics"]["wind"] < 0,
+          f"{b['preset']} {b['motion']} {b['physics']}")
+    lumas = [sum(int(c[i:i + 2], 16) for i in (1, 3, 5)) for c in a["colors"]]
+    check("…and the palette is four different colours, darkest first",
+          len(set(a["colors"])) == 4 and lumas == sorted(lumas), str(a["colors"]))
+
+    model = fluidity.find_model("summer-rain")
+    model["physics"]["wind"] = -0.7
+    model["name"] = "Round trip"
+    path = os.path.join(tmp, "round-trip.fluidity")
+    with open(path, "w") as fh:
+        json.dump(fluidity.model_json(model), fh)
+    back = fluidity.load_model(path)
+    check("a scene saved by the Studio loads back the same, physics included",
+          back["physics"] == {k: round(v, 3) for k, v in model["physics"].items()}
+          and back["preset"] == "rain" and back["name"] == "Round trip", str(back["physics"]))
+
+    gallery_image = os.path.join(tmp, "photo.png")
+    _sample_source(None).resize((400, 250)).save(gallery_image)
+    with Headless(gallery_image, gl=True) as h:
+        h.cli("--studio", rain)
+        time.sleep(4)
+        shot = os.path.join(tmp, "shot.png")
+        h.screenshot(shot)
+        check("dahlia --studio GIF opens Fluidity Studio, inspired by the GIF",
+              os.path.exists(shot[:-4] + "-window0.png"))
+    export = os.path.join(tmp, "loop.webp")
+    script = (
+        "import sys, gi; sys.path.insert(0, sys.argv[1]); gi.require_version('Gtk', '4.0')\n"
+        "from gi.repository import Gtk, GLib\n"
+        "from dahlia.settings import Settings\n"
+        "from dahlia.studio import StudioWindow\n"
+        "app = Gtk.Application(application_id='dahlia.studio.check%d' % __import__('os').getpid())\n"
+        "def go(a):\n"
+        "    w = StudioWindow(a, Settings(sys.argv[3])); w.model['loop'] = 4.0; w.present()\n"
+        "    w._export(sys.argv[2], size=(160, 90))\n"
+        "    def wait():\n"
+        "        import os\n"
+        "        if getattr(w, 'last_export', None):\n"
+        "            a.quit(); return False\n"
+        "        return True\n"
+        "    GLib.timeout_add(300, wait)\n"
+        "app.connect('activate', go); app.run([])\n")
+    display = f":{110 + os.getpid() % 10}"
+    xvfb = subprocess.Popen(["Xvfb", display, "-screen", "0", "1400x900x24", "-nolisten", "tcp"],
+                            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    time.sleep(1)
+    try:
+        subprocess.run([sys.executable, "-c", script, ROOT, export, os.path.join(tmp, "s.json")],
+                       env=dict(os.environ, DISPLAY=display, GDK_BACKEND="x11", GTK_A11Y="none",
+                                GSK_RENDERER="ngl"), capture_output=True, timeout=180)
+    finally:
+        xvfb.terminate()
+    n = 0
+    if os.path.exists(export):
+        with Image.open(export) as im:
+            n = getattr(im, "n_frames", 1)
+    check("Export Loop writes an animated WebP of one whole loop",
+          n == 4 * 20, f"{n} frames")
+    shutil.rmtree(tmp, ignore_errors=True)
 
 
 def _check_recent_limit(check):
@@ -1868,6 +1977,7 @@ def cmd_test(_args):
     _check_submenus(check, files[0])
     _check_recent_limit(check)
     _check_fluidity(check, files[0])
+    _check_studio(check)
     in_folder = loader.list_images(fmt_dir)
     check("← → step through every image format (PDFs are left out of folder view)",
           len(in_folder) == len(samples) - 1, str(len(in_folder)))
@@ -2083,13 +2193,14 @@ def cmd_rebrand(args):
             changes.append("accent colour in the app matched to the icon")
 
     if new_id != old_id:
-        for ext in ("svg", "desktop", "-symbolic.svg"):
+        for ext in ("svg", "desktop", "Studio.desktop", "-symbolic.svg"):
             sep = "" if ext.startswith("-") else "."
             src = os.path.join(data, f"{old_id}{sep}{ext}")
             if os.path.exists(src):
                 os.replace(src, os.path.join(data, f"{new_id}{sep}{ext}"))
         desktop = os.path.join(data, f"{new_id}.desktop")
         _sub_file(desktop, r"^Icon=.*$", f"Icon={new_id}")
+        _sub_file(os.path.join(data, f"{new_id}.Studio.desktop"), r"^Icon=.*$", f"Icon={new_id}")
         _sub_file(desktop, r"^StartupWMClass=.*$", f"StartupWMClass={new_id}")
         _sub_file(os.path.join(ROOT, "dahlia", "__init__.py"),
                   r'^APP_ID = ".*"$', f'APP_ID = "{new_id}"')
@@ -2105,6 +2216,8 @@ def cmd_rebrand(args):
         _sub_file(os.path.join(ROOT, "dahlia", "__init__.py"),
                   r'^APP_NAME = ".*"$', f'APP_NAME = "{new_name}"')
         _sub_file(os.path.join(data, f"{new_id}.desktop"), r"^Name=.*$", f"Name={new_name}")
+        _sub_file(os.path.join(data, f"{new_id}.Studio.desktop"), r"^Name=.*$",
+                  f"Name={new_name} Fluidity Studio")
         readme = os.path.join(ROOT, "README.md")
         if os.path.exists(readme):
             with open(readme) as fh:

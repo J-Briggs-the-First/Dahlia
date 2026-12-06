@@ -12,11 +12,11 @@ float segment(vec2 p, vec2 a, vec2 b) {
 vec4 fl_main(vec2 uv) {
     float ang = u_phase * TAU;
     vec2 p = fl_space(uv);
-    float cells = 6.0;
+    float cells = 6.0 * P_GRID;
     vec2 g = p * cells;
     vec2 cell = floor(g) + 0.5;
     vec2 f = g - cell;
-    vec2 v = fl_curl(cell / cells * 0.8, vec2(1000.0), ang) * 0.35 * u_intensity;
+    vec2 v = fl_curl(cell / cells * 0.8, vec2(1000.0), ang) * 0.35 * u_intensity * P_TURBULENCE;
     float speed = length(v);
     vec2 dir = v / max(speed, 1e-4);
     float len = clamp(speed, 0.08, 0.42);

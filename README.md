@@ -220,29 +220,36 @@ and off from the [top-bar menu](#the-top-bar).
 
 ![Fluidity scenes](screens/15.jpg)
 
-| Scene | What moves |
+| Scene | What moves it |
 |---|---|
-| Midnight Water | A dark sea at night, rolling, with ice-blue and copper glints |
-| Ink Bloom | Red ink blooming through water against a rose backdrop |
-| Flow Lines | Fine streamlines of a changing flow, black on white |
-| Summer Rain | Rain falling past a soft green canopy |
-| Molten Lava | A river of lava under a cracking crust |
-| Smoke | Wisps curling up through still air |
-| Cloud Drift | Clouds drifting and changing shape |
-| Dune Wind | Sand blowing off the crests of desert dunes |
-| Rustling Leaves | Leaves stirring in the breeze, sunlight through the gaps |
-| Data Flow | Blue and gold streams of particles colliding |
-| Vector Field | Arrows showing a swirling flow's direction and speed |
-| Sound Waves | Rings from three moving sources, adding up and cancelling out |
-| Golden Spiral | Logarithmic spirals zooming in for ever |
-| **Your wallpaper** | Your desktop picture, with a choice of **Swirl**, **Ripple** or **Sway** |
+| Midnight Water | **Wave dispersion**: deep-water waves obey ω² = g·k, so long swells outrun short chop; random phases and directions around the wind |
+| Summer Rain | **Gravity**: every drop falls at the terminal velocity for its size (Gunn & Kinzer), so big drops fall faster and streak longer; wind and gusts tilt them |
+| Dune Wind | **Saltation**: grains hop downwind, building ripples on the windward slopes and blowing off sharp crests; sinuous dunes with steep slip faces |
+| Molten Lava | **Viscous channel flow**: fastest in the middle, still at the banks (Poiseuille), which shears the crust into plates |
+| Cloud Drift | **Wind shear and convection**: higher clouds travel faster, and their tops billow |
+| Smoke | **Buoyancy**: smoke rises smoothly, then turns turbulent and spreads |
+| Ink Bloom | **Incompressible flow**: dye folds and curls without gaining or losing volume |
+| Flow Lines | The **streamlines** of an incompressible flow, drawn exactly |
+| Rustling Leaves | **Damped springs**: each leaf bends with the gusts and flutters at its own frequency |
+| Data Flow | Particles on **streamlines**, two streams colliding in a turbulent mixing layer |
+| Vector Field | Arrows showing a flow's direction and speed |
+| Sound Waves | **Superposition**: rings from moving sources reinforce and cancel |
+| Golden Spiral | **Self-similarity**: logarithmic spirals zooming in for ever |
+| **Your wallpaper** | **Swirl**, **Ripple** (refraction through water) or **Sway** (wind) |
+
+Each motion has its own physics settings, such as wind, gusts, drop size, viscosity or wave
+height. You change them in [Fluidity Studio](#fluidity-studio). Every drop, dune, wave and leaf
+gets its own random size, position and timing, and the result still loops exactly.
 
 To animate any picture, right-click it in Dahlia and choose **Animate on the Desktop**.
 
-**How it moves.** The motion is real fluid flow: every scene is carried by a *divergence-free*
-velocity field, as an incompressible fluid such as water is (this is curl noise, the technique
-films and games use for smoke and water). Flow Lines draws that flow's streamlines exactly.
-Every scene loops seamlessly: the last frame of a loop meets the first exactly, so it never jumps.
+**How it moves.** Each motion follows the physics in the table above. The fluids (ink, smoke,
+lava, clouds, a swirled picture) are carried by *divergence-free* velocity fields, as an
+incompressible fluid is (curl noise, the technique films and games use for smoke and water), with
+the flow-map method that keeps the picture from smearing. This is not a full Navier–Stokes
+simulation: GNOME draws the desktop in a single shader pass, which rules one out. Every scene loops
+seamlessly. Each wave, drop and eddy completes a whole number of cycles per loop, so the last frame
+meets the first exactly and it never jumps.
 
 **What it costs.** Fluidity is drawn by your graphics card inside GNOME Shell, with nothing
 running on the processor between frames. It stops drawing whenever nobody can see it: when a
@@ -251,7 +258,32 @@ locked, when **Reduce Animation** is on in GNOME's Accessibility settings, and (
 battery. To make it lighter still, lower the **Frame rate** (slow scenes look smooth at 15) or set
 **Detail** to **Light**. It needs the top-bar extension switched on.
 
-### Making your own scenes
+### Fluidity Studio
+
+**Dahlia Fluidity Studio** (in Activities, or **Fluidity Studio…** in Settings ▸ Fluidity and in
+the top-bar menu) is where you make and edit scenes.
+
+![Fluidity Studio](screens/16.jpg)
+
+- **Left:** every scene, Dahlia's and yours. Click one to open it. Changes to a built-in scene
+  are saved as your own copy.
+- **Middle:** a live preview. **Play / pause** and the **Loop** scrubber step through one loop, and
+  **Seamless loop ✓** confirms the end meets the start. Underneath, the physical principle the
+  motion follows.
+- **Right:** the scene's name, the **kind of motion**, its **physics** (sliders for that motion:
+  wind, gusts, drop size, viscosity, wave height…), the **loop length**, **scale**, **intensity**,
+  a **variation** (with a shuffle button), and its four **colours**.
+- **From a Picture or GIF…** takes inspiration from a file. A picture's colours become the
+  palette. An animation is also measured for how it moves: falling movement suggests rain, with
+  matching wind; drifting suggests clouds or a flow in that direction; and its length becomes the
+  loop. Picture motions (swirl, ripple, sway) move the picture itself.
+- **Use on Desktop** saves the scene into your scenes and puts it on the desktop straight away.
+- **Export Loop as Animated WebP…** (menu) saves one loop as an animation to share.
+
+You can also start the Studio from a picture: right-click it in Dahlia and choose **Make a
+Fluidity Scene…**, or run `dahlia --studio picture.gif`.
+
+### Making scenes by hand
 
 A scene is a small `.fluidity` file (JSON). Open one in Dahlia, or use **Add a Model…** in
 Settings ▸ Fluidity, to add it to your scenes. For example:
@@ -266,7 +298,8 @@ Settings ▸ Fluidity, to add it to your scenes. For example:
   "scale": 1.5,
   "intensity": 1.3,
   "seed": 5,
-  "colors": ["#05020a", "#2a1040", "#c9a7ff", "#ffc65a"]
+  "colors": ["#05020a", "#2a1040", "#c9a7ff", "#ffc65a"],
+  "physics": {"wind": -0.3, "height": 1.4, "choppiness": 1.0}
 }
 ```
 
@@ -278,6 +311,7 @@ Settings ▸ Fluidity, to add it to your scenes. For example:
 | `intensity` | Strength of the motion (0–3, 1 is normal) |
 | `seed` | Any number: a different version of the same pattern |
 | `colors` | Four colours, from the darkest or background colour to the brightest highlight |
+| `physics` | The motion's own settings; anything left out takes its default. `data/fluidity/presets.json` lists them all, with their ranges and the principle each motion follows |
 | `image` | For `swirl`, `ripple` and `sway`: the picture (next to the file, or a full path) |
 
 A scene can only choose one of Dahlia's own shaders and set these values, so a `.fluidity` file
@@ -337,6 +371,7 @@ dahlia --list-recent          print your most-viewed images
 dahlia --settings             open Settings
 dahlia --fluidity-settings    open Settings ▸ Fluidity
 dahlia scene.fluidity         add a Fluidity scene
+dahlia --studio [FILE]        Fluidity Studio (a .fluidity file to edit, or a picture/GIF for ideas)
 dahlia --help                 all options
 ```
 
@@ -407,7 +442,7 @@ bin/dahlia path/to/image.jpg
 |---|---|
 | `devkit.py doctor` | Check this machine has everything Dahlia needs |
 | `devkit.py run IMAGE` | Run Dahlia and restart it whenever you save a source file |
-| `devkit.py test` | 91 automated checks with real key presses, in an off-screen display |
+| `devkit.py test` | 98 automated checks with real key presses, in an off-screen display |
 | `devkit.py gallery` | Make `test-gallery/`: tricky test images (huge, tiny, rotated, broken…) |
 | `devkit.py formats` | One sample of every supported format (`--from PHOTO` to use your own) |
 | `devkit.py fluidity [SCENE]` | Run Fluidity in an off-screen GNOME Shell: saves frames, reports errors and checks it pauses |
@@ -450,10 +485,13 @@ dahlia/trash.py         undo for Move to Trash
 dahlia/settings.py      settings, stars and recent images
 dahlia/dialogs.py       Properties, Settings, About
 dahlia/fluidity.py      Fluidity scenes, settings and the live preview
+dahlia/studio.py        Fluidity Studio
+dahlia/inspiration.py   palette and motion from a picture or GIF (for the Studio)
 dahlia/style.css        the look
 gnome-extension/        the top-bar extension (GNOME 45–48); fluidity.js draws the desktop
 data/                   icons and the desktop entry
-data/fluidity/          Fluidity's shaders (GLSL) and built-in scenes (.fluidity)
+data/fluidity/          Fluidity's shaders (GLSL), built-in scenes (.fluidity) and presets.json
+                        (each motion's physics settings and principle)
 screens/                README screenshots
 tools/                  developer tools (format_writers.py makes test files)
 ```

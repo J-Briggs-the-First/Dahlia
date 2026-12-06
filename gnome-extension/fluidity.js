@@ -19,7 +19,7 @@ import St from 'gi://St';
 
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 
-const IMAGE_PRESETS = new Set(['swirl', 'ripple', 'sway']);
+let IMAGE_PRESETS = new Set(['swirl', 'ripple', 'sway']);   // (refined from presets.json)
 const WALLPAPER = 'wallpaper';
 const FPS_CHOICES = [15, 24, 30, 60];
 const LOW_DETAIL = {light: true};        // Detail ▸ Light: fewer noise octaves
@@ -32,6 +32,8 @@ uniform vec3 u_c0;
 uniform vec3 u_c1;
 uniform vec3 u_c2;
 uniform vec3 u_c3;
+uniform vec4 u_k0;
+uniform vec4 u_k1;
 #define u_phase u_p.x
 #define u_scale u_p.y
 #define u_intensity u_p.z
@@ -75,7 +77,7 @@ function effectClass(declarations, code) {
         setValues(values) {
             if (!this._loc) {
                 this._loc = {};
-                for (const name of ['u_p', 'u_res', 'u_c0', 'u_c1', 'u_c2', 'u_c3'])
+                for (const name of ['u_p', 'u_res', 'u_c0', 'u_c1', 'u_c2', 'u_c3', 'u_k0', 'u_k1'])
                     this._loc[name] = this.get_uniform_location(name);
             }
             for (const [name, v] of Object.entries(values))
@@ -177,6 +179,29 @@ export class Fluidity {
         };
     }
 
+    // presets.json: each preset's physics settings, in shader-slot order
+    _presets() {
+        if (!this._presetInfo) {
+            try {
+                this._presetInfo = JSON.parse(readText(
+                    GLib.build_filenamev([this._path, 'fluidity', 'presets.json'])) ?? '{}');
+            } catch {
+                this._presetInfo = {};
+            }
+            IMAGE_PRESETS = new Set(Object.entries(this._presetInfo)
+                .filter(([, v]) => v.image).map(([k]) => k));
+        }
+        return this._presetInfo;
+    }
+
+    _physics(preset, given) {
+        const params = (this._presets()[preset]?.params ?? []).slice(0, 8);
+        const slots = params.map(p => clamp((given ?? {})[p.id], p.min, p.max, p.default));
+        while (slots.length < 8)
+            slots.push(0);
+        return slots;
+    }
+
     _modelFile(id) {
         for (const dir of [GLib.build_filenamev([GLib.get_user_data_dir(), 'dahlia', 'fluidity']),
             GLib.build_filenamev([this._path, 'fluidity', 'models'])]) {
@@ -196,9 +221,11 @@ export class Fluidity {
     }
 
     _loadModel(s) {
+        this._presets();
         if (s.model === WALLPAPER) {
             return {preset: s.motion, loop: 20, scale: 2.5, intensity: 1, seed: 0,
-                colors: [[0, 0, 0], [0, 0, 0], [0, 0, 0], [0, 0, 0]], image: this._wallpaper()};
+                colors: [[0, 0, 0], [0, 0, 0], [0, 0, 0], [0, 0, 0]], image: this._wallpaper(),
+                physics: this._physics(s.motion, {})};
         }
         const file = this._modelFile(s.model);
         if (!file)
@@ -226,6 +253,7 @@ export class Fluidity {
             seed: clamp(data.seed, 0, 1000, 0),
             colors,
             image,
+            physics: this._physics(data.preset, data.physics),
         };
     }
 
@@ -237,6 +265,9 @@ export class Fluidity {
         const common = readText(this._shaderFile('common')) ?? '';
         const body = readText(this._shaderFile(model.preset)) ?? '';
         let decl = UNIFORMS;
+        (this._presets()[model.preset]?.params ?? []).slice(0, 8).forEach((p, i) => {
+            decl += `#define P_${p.id.toUpperCase()} u_k${Math.floor(i / 4)}.${'xyzw'[i % 4]}\n`;
+        });
         if (LOW_DETAIL[quality])
             decl += '#define FL_LOW_DETAIL 1\n';
         if (IMAGE_PRESETS.has(model.preset))
@@ -330,6 +361,7 @@ export class Fluidity {
                 u_p: [phase, m.scale, m.intensity, m.seed],
                 u_res: [v.monitor.width, v.monitor.height],
                 u_c0: m.colors[0], u_c1: m.colors[1], u_c2: m.colors[2], u_c3: m.colors[3],
+                u_k0: m.physics.slice(0, 4), u_k1: m.physics.slice(4, 8),
             });
             v.effect.queue_repaint();
             drawing++;

@@ -109,6 +109,7 @@ class Settings:
         "fluidity_fps": 30,
         "fluidity_detail": "standard",        # standard | light
         "fluidity_pause_battery": True,
+        "fluidity_revision": 0,               # bumped by the Studio: reload the scene
     }
     CHOICES = {"order": ("name", "newest", "oldest"), "recent_limit": (10, 25, 50, 100, 200),
                "fluidity_motion": ("swirl", "ripple", "sway"),
