@@ -1,0 +1,26 @@
+{
+  "fluidity": 1,
+  "name": "Aurora Storm",
+  "description": "A strong, folding aurora, red and violet high up, over a snowy spruce forest.",
+  "preset": "aurora",
+  "loop": 24,
+  "scale": 1.0,
+  "intensity": 1.1,
+  "seed": 2,
+  "colors": [
+    "#05081a",
+    "#151c2a",
+    "#4cf5a0",
+    "#b040e8"
+  ],
+  "physics": {
+    "activity": 1.8,
+    "folds": 1.5,
+    "height": 1.3,
+    "stars": 1.2,
+    "twinkle": 0.6,
+    "mountains": 0.5,
+    "forest": 1.4,
+    "lake": 0.0
+  }
+}

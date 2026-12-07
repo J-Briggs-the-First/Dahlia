@@ -1,0 +1,16 @@
+{
+  "fluidity": 1,
+  "name": "Northern Lights",
+  "description": "The aurora borealis over snowy mountains and a still fjord, under the stars.",
+  "preset": "aurora",
+  "loop": 30,
+  "scale": 1.0,
+  "intensity": 1.0,
+  "seed": 5,
+  "colors": [
+    "#060c1a",
+    "#1b2431",
+    "#3ff28c",
+    "#d8407a"
+  ]
+}

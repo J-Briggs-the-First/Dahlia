@@ -969,9 +969,10 @@ class SettingsWindow(Gtk.Window):
         self.fl_desc.add_css_class("dim-label")
         intro = Gtk.Label(
             label="Fluidity sets your desktop gently in motion: water, ink, smoke, rain, "
-                  "flowing lines, or your own wallpaper swirling like ink in water. Every "
-                  "scene loops seamlessly. It runs on the graphics card, at the frame rate "
-                  "you choose, and pauses whenever windows cover the desktop.",
+                  "the northern lights, flowing lines, or your own wallpaper swirling like "
+                  "ink in water. Every scene loops seamlessly. It runs on the graphics "
+                  "card, at the frame rate you choose, and pauses whenever windows cover "
+                  "the desktop.",
             wrap=True, xalign=0, margin_top=8)
         intro.add_css_class("tip")
 

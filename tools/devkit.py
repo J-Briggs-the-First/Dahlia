@@ -1028,9 +1028,11 @@ from gi.repository import Gtk, Gsk, Gdk
 Gtk.init()
 from PIL import Image, ImageChops, ImageDraw, ImageStat
 from dahlia import fluidity
-out, sheet_path, image, ids = sys.argv[2], sys.argv[3], sys.argv[4], sys.argv[5:]
+out, sheet_path, image, cols, ids = sys.argv[2], sys.argv[3], sys.argv[4], int(sys.argv[5]), sys.argv[6:]
 r = Gsk.GLRenderer.new(); r.realize_for_display(Gdk.Display.get_default())
 W, H = 640, 360
+TW = (4 * 480 + 3 * 6 - (cols - 1) * 6) // cols   # sheets are as wide as four 480 tiles
+TH = TW * 9 // 16
 report = {}
 tiles = []
 for mid in ids:
@@ -1057,35 +1059,34 @@ for mid in ids:
     report[mid] = {'seam': round(seam, 3), 'motion': round(move, 2)}
     if sheet_path != '-':
         big = os.path.join(out, f"{mid}-tile.png")
-        fluidity.render_frame(m, 0.3, 960, 540, r).save_to_png(big)
-        tiles.append((m['name'], Image.open(big).convert('RGB').resize((480, 270), Image.LANCZOS)))
+        fluidity.render_frame(m, 0.3, TW * 2, TH * 2, r).save_to_png(big)
+        tiles.append((m['name'], Image.open(big).convert('RGB').resize((TW, TH), Image.LANCZOS)))
 r.unrealize()
 if tiles:
     from PIL import ImageFont
-    cols = 4
     rows = (len(tiles) + cols - 1) // cols
-    sheet = Image.new('RGB', (cols * 480 + (cols - 1) * 6, rows * 270 + (rows - 1) * 6), (0, 0, 0))
+    sheet = Image.new('RGB', (cols * TW + (cols - 1) * 6, rows * TH + (rows - 1) * 6), (0, 0, 0))
     font = ImageFont.truetype('/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf', 17)
     for i, (name, tile) in enumerate(tiles):
         over = Image.new('RGBA', tile.size, (0, 0, 0, 0))
         d = ImageDraw.Draw(over)
         w = d.textlength(name, font=font)
-        d.rounded_rectangle((6, 232, 20 + w, 262), radius=7, fill=(0, 0, 0, 150))
-        d.text((13, 237), name, font=font, fill=(255, 255, 255, 255))
+        d.rounded_rectangle((6, TH - 38, 20 + w, TH - 8), radius=7, fill=(0, 0, 0, 150))
+        d.text((13, TH - 33), name, font=font, fill=(255, 255, 255, 255))
         tile = Image.alpha_composite(tile.convert('RGBA'), over).convert('RGB')
-        sheet.paste(tile, ((i % cols) * 486, (i // cols) * 276))
+        sheet.paste(tile, ((i % cols) * (TW + 6), (i // cols) * (TH + 6)))
     sheet.save(sheet_path, quality=88)
 print(json.dumps(report))
 """
 
 
 def cmd_scenes(args):
-    """devkit.py scenes [SCENE…] [--out DIR] [--sheet FILE.jpg] [--image PICTURE]:
+    """devkit.py scenes [SCENE…] [--out DIR] [--sheet FILE.jpg] [--cols N] [--image PICTURE]:
     render Fluidity scenes off-screen at four points of their loop; report how
     seamless the loop is and how much moves, and save a contact sheet of each
     (default: every scene). --sheet also makes one labelled sheet of them all,
-    as in the README; picture:swirl / picture:ripple / picture:sway move
-    --image (default: your wallpaper)."""
+    as in the README, N tiles across (default 4); picture:swirl / picture:ripple /
+    picture:sway move --image (default: your wallpaper)."""
     from dahlia import fluidity
 
     def option(name, default):
@@ -1100,6 +1101,11 @@ def cmd_scenes(args):
     out = option("--out", os.path.join(ROOT, "fluidity-shots"))
     sheet = option("--sheet", "-")
     image = option("--image", "")
+    cols = "4"
+    if "--cols" in args:
+        i = args.index("--cols")
+        cols = str(max(1, int(args[i + 1])))
+        args = args[:i] + args[i + 2:]
     os.makedirs(out, exist_ok=True)
     ids = args or [m["id"] for m in fluidity.models()[0]]
     display = f":{100 + os.getpid() % 10}"
@@ -1107,7 +1113,7 @@ def cmd_scenes(args):
                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     time.sleep(1)
     try:
-        done = subprocess.run([sys.executable, "-c", _SCENES_SCRIPT, ROOT, out, sheet, image, *ids],
+        done = subprocess.run([sys.executable, "-c", _SCENES_SCRIPT, ROOT, out, sheet, image, cols, *ids],
                               env=dict(os.environ, DISPLAY=display, GDK_BACKEND="x11",
                                        GTK_A11Y="none"), capture_output=True, text=True)
     finally:
@@ -1615,7 +1621,7 @@ def _check_fluidity(check, image):
 def _check_studio(check):
     """Fluidity Studio: inspiration from pictures and GIFs, saving a scene and
     loading it back, opening the Studio, and exporting a loop."""
-    from PIL import Image, ImageDraw
+    from PIL import Image, ImageDraw, ImageFilter
     from dahlia import fluidity, inspiration
     tmp = tempfile.mkdtemp(prefix="dahlia-studio-")
     rng = __import__("random").Random(1)
@@ -1654,6 +1660,23 @@ def _check_studio(check):
     check("…line art on a plain ground as geometry, with the lines' colour in the palette",
           g["preset"] in ("polyhedron", "pulsegrid", "sierpinski")
           and int(g["colors"][0][1:3], 16) < 120, f"{g['preset']} {g['colors']}")
+    night = Image.new("RGB", (400, 250))                    # an aurora photo, roughly
+    night.putdata([(2 + y // 25, 8 + y // 8, 12 + y // 14) for y in range(250) for _x in range(400)])
+    d = ImageDraw.Draw(night)
+    for k in range(40):
+        x = 10 + k * 9
+        top = 30 + int(25 * math.sin(k / 5))
+        d.line([(x, top), (x + 4, top + 110)], fill=(40, 140 + k % 3 * 30, 70), width=6)
+    night = night.filter(ImageFilter.GaussianBlur(3))
+    d = ImageDraw.Draw(night)
+    d.polygon([(0, 250), (0, 190), (120, 150), (250, 185), (400, 160), (400, 250)], fill=(8, 18, 22))
+    aurora_pic = os.path.join(tmp, "aurora.png")
+    night.save(aurora_pic)
+    au = inspiration.analyse(aurora_pic)
+    au_rgb = [tuple(int(c[i:i + 2], 16) for i in (1, 3, 5)) for c in au["colors"]]
+    check("…a dark sky glowing green as the northern lights, with a vivid green aurora",
+          au["preset"] == "aurora" and au_rgb[2][1] > 200 and au_rgb[2][1] > au_rgb[2][0]
+          and au_rgb[2][1] > au_rgb[2][2], f"{au['preset']} {au['colors']}")
     lumas = [sum(int(c[i:i + 2], 16) for i in (1, 3, 5)) for c in a["colors"]]
     check("…and the palette is four different colours, darkest first",
           len(set(a["colors"])) == 4 and lumas == sorted(lumas), str(a["colors"]))

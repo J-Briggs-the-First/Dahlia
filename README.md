@@ -215,7 +215,7 @@ gnome-extensions enable dahlia@j-briggs-the-first.github.io
 
 Fluidity sets your desktop gently in motion. Pick a scene in **Settings ▸ Fluidity**, switch on
 **Animate the desktop**, and the desktop behind your windows starts to move: water, ink, smoke,
-rain, flowing lines, or your own wallpaper swirling like ink in water. You can also switch it on
+rain, the northern lights, flowing lines, or your own wallpaper swirling like ink in water. You can also switch it on
 and off from the [top-bar menu](#the-top-bar).
 
 ![Fluidity scenes](screens/15.jpg)
@@ -235,6 +235,7 @@ and off from the [top-bar menu](#the-top-bar).
 | Flow Field | **Streamlines**: streaks of light run along an incompressible flow, like an animated wind map (line integral convolution) |
 | Sound Waves | **Superposition**: rings from up to six moving sources reinforce and cancel; drawn as bands, contour lines or a rainbow, with damping, sharpness and colour shift |
 | Golden Spiral | **Self-similarity**: logarithmic spirals zooming in for ever |
+| Northern Lights, Aurora Storm | **Auroral emission**: see [below](#northern-lights) |
 | **Your wallpaper** | **Swirl**, **Ripple** (refraction through water) or **Sway** (wind) |
 
 **Geometric loops**, in the spirit of mathematical GIF art:
@@ -281,6 +282,39 @@ locked, when **Reduce Animation** is on in GNOME's Accessibility settings, and (
 battery. To make it lighter still, lower the **Frame rate** (slow scenes look smooth at 15) or set
 **Detail** to **Light**. It needs the top-bar extension switched on.
 
+### Northern Lights
+
+![Northern Lights and Aurora Storm](screens/18.jpg)
+
+Electrons from the solar wind are funnelled down the Earth's magnetic field lines, which near the
+poles are almost vertical, and make the upper air glow:
+- oxygen glows **green** at 100–250 km, and **red** above that;
+- in strong displays, nitrogen adds a **pink-violet fringe** along the bottom edge.
+
+So each curtain has a sharp lower edge where the electrons stop, fades upwards, and is striped
+with **rays** along the field lines, fanning out from overhead. The curtains **fold** as the
+currents in them shear. Where a fold turns a curtain edge-on, you look through more of it, so it
+shines brighter. Surges of light run along the curtains, and the whole display pulses slowly.
+
+The landscape stays still: snowy mountains, a far shore with village lights, a lake that mirrors
+the sky (more at a glancing angle, as real water does), and spruces, one of which sways in a gust
+now and then. The snow is lit by the aurora above it. Stars twinkle more near the horizon, where
+their light crosses more air.
+
+| Setting | What it changes |
+|---|---|
+| Activity | How strong the display is: how many curtains, how bright, how fast they move, the violet fringe |
+| Folds | How much the curtains fold and swing towards you |
+| Curtain height | How tall the curtains and their rays reach |
+| Stars, Twinkle | How many stars, and how much they scintillate |
+| Mountains | From flat tundra to high peaks |
+| Forest | From bare snow to a spruce forest |
+| Lake | From a snowfield to a lake reaching the bottom of the screen |
+
+The four colours are the night sky, the land, the aurora's green, and its colour high up (red, or
+violet). A photo of an aurora in **From a Picture or GIF…** picks the Northern Lights motion and
+takes its colours.
+
 ### Fluidity Studio
 
 **Dahlia Fluidity Studio** (the red dahlia in Activities; `.fluidity` files show it too, or **Fluidity Studio…** in Settings ▸ Fluidity and in
@@ -299,7 +333,7 @@ the top-bar menu) is where you make and edit scenes.
 - **From a Picture or GIF…** takes inspiration from a file. A picture's colours become the
   palette. An animation is also measured for how it moves: falling movement suggests rain, with
   matching wind; drifting suggests clouds or a flow in that direction; and its length becomes the
-  loop. Picture motions (swirl, ripple, sway) move the picture itself.
+  loop. A dark sky glowing green or violet suggests the northern lights. Picture motions (swirl, ripple, sway) move the picture itself.
 - **Use on Desktop** saves the scene into your scenes and puts it on the desktop straight away.
 - **Export Loop as Animated WebP…** (menu) saves one loop as an animation to share.
 
@@ -485,10 +519,10 @@ bin/dahlia path/to/image.jpg
 |---|---|
 | `devkit.py doctor` | Check this machine has everything Dahlia needs |
 | `devkit.py run IMAGE` | Run Dahlia and restart it whenever you save a source file |
-| `devkit.py test` | 99 automated checks with real key presses, in an off-screen display |
+| `devkit.py test` | 100 automated checks with real key presses, in an off-screen display |
 | `devkit.py gallery` | Make `test-gallery/`: tricky test images (huge, tiny, rotated, broken…) |
 | `devkit.py formats` | One sample of every supported format (`--from PHOTO` to use your own) |
-| `devkit.py scenes [SCENE…]` | Render scenes off-screen: checks each loop is seamless and moves, saves frames (`--sheet FILE` makes a labelled contact sheet) |
+| `devkit.py scenes [SCENE…]` | Render scenes off-screen: checks each loop is seamless and moves, saves frames (`--sheet FILE` makes a labelled contact sheet, `--cols N` tiles across) |
 | `devkit.py fluidity [SCENE]` | Run Fluidity in an off-screen GNOME Shell: saves frames, reports errors and checks it pauses |
 | `devkit.py topbar` | Try the top-bar extension in a GNOME window, without logging out (`--shot FILE` saves a picture of its menu) |
 | `devkit.py shot IMAGE` | Screenshot Dahlia showing an image |

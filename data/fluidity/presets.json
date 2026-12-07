@@ -289,6 +289,76 @@
       }
     ]
   },
+  "aurora": {
+    "name": "Northern lights",
+    "principle": "Electrons from the solar wind spiral down the nearly vertical magnetic field lines near the poles and make the upper air glow: oxygen green at 100–250 km, oxygen red above that, and a pink-violet nitrogen fringe at the sharp lower edge in strong displays. The curtains fold and ripple; where a fold turns a curtain edge-on we look through more of it, so it shines brighter. Rays run along the field lines, and surges of light travel along the curtains. The landscape stays still, apart from a spruce swaying in a gust now and then; stars twinkle more near the horizon, where their light crosses more air.",
+    "params": [
+      {
+        "id": "activity",
+        "label": "Activity",
+        "min": 0.2,
+        "max": 2,
+        "default": 1,
+        "step": 0.05
+      },
+      {
+        "id": "folds",
+        "label": "Folds",
+        "min": 0,
+        "max": 2,
+        "default": 1,
+        "step": 0.05
+      },
+      {
+        "id": "height",
+        "label": "Curtain height",
+        "min": 0.4,
+        "max": 1.6,
+        "default": 1,
+        "step": 0.05
+      },
+      {
+        "id": "stars",
+        "label": "Stars",
+        "min": 0,
+        "max": 2,
+        "default": 1,
+        "step": 0.05
+      },
+      {
+        "id": "twinkle",
+        "label": "Twinkle",
+        "min": 0,
+        "max": 1,
+        "default": 0.5,
+        "step": 0.05
+      },
+      {
+        "id": "mountains",
+        "label": "Mountains",
+        "min": 0,
+        "max": 1.5,
+        "default": 1,
+        "step": 0.05
+      },
+      {
+        "id": "forest",
+        "label": "Forest",
+        "min": 0,
+        "max": 1.5,
+        "default": 0.8,
+        "step": 0.05
+      },
+      {
+        "id": "lake",
+        "label": "Lake",
+        "min": 0,
+        "max": 1,
+        "default": 0.6,
+        "step": 0.05
+      }
+    ]
+  },
   "sand": {
     "name": "Wind on dunes",
     "principle": "Wind drives saltation: sand grains hop downwind, piling up into ripples that creep along the dune faces and blowing off the sharp crests in gusty streamers. The dunes have irregular, sinuous crests with steep, shaded slip faces.",

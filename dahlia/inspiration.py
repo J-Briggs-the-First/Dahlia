@@ -73,9 +73,11 @@ def palette(im, n=4):
 
 def _colour_stats(im):
     small = im.convert("RGB").resize(SMALL)
-    hues = {"blue": 0, "green": 0, "warm": 0, "sand": 0, "grey": 0}
+    hues = {"blue": 0, "green": 0, "warm": 0, "sand": 0, "grey": 0, "violet": 0}
     dark = bright = 0
     top_blue = 0
+    glow_top = glow_bottom = 0                              # lit green or violet
+
     px = list(small.getdata())
     w, h = SMALL
     for i, (r, g, b) in enumerate(px):
@@ -85,6 +87,11 @@ def _colour_stats(im):
             dark += 1
         if ll > 0.8:
             bright += 1
+        if ll > 0.12 and ss > 0.3 and (80 <= hh * 360 < 180 or 260 <= hh * 360 < 330):
+            if i // w < h // 2:
+                glow_top += 1
+            elif i // w >= h * 2 // 3:
+                glow_bottom += 1
         if ss < 0.15:
             hues["grey"] += 1
         elif 180 <= deg < 260:
@@ -97,9 +104,13 @@ def _colour_stats(im):
             hues["warm"] += 1
         elif 25 <= deg < 55:
             hues["sand"] += 1
+        elif 260 <= deg < 330:
+            hues["violet"] += 1
     n = len(px)
     out = {k: v / n for k, v in hues.items()}
-    out.update(dark=dark / n, bright=bright / n, sky=top_blue / max(1, n // 3))
+    out.update(dark=dark / n, bright=bright / n, sky=top_blue / max(1, n // 3),
+               glow_top=glow_top / max(1, w * (h // 2)),
+               glow_bottom=glow_bottom / max(1, w * (h - h * 2 // 3)))
     # the background: the most common colour (coarsely), and what sits on it
     coarse = {}
     for rgb in px:
@@ -188,6 +199,10 @@ def suggest(stats, move):
     if stats["sky"] > 0.5 and stats["bright"] > 0.1:
         return "clouds", "blue sky above, with white", \
             {"wind": max(-1.5, min(1.5, move["dx"] * 8)) if sideways else 0.6}
+    # a dark night sky lit green or violet above darker land: the northern lights
+    if stats["dark"] > 0.3 and stats["bright"] < 0.08 and stats["glow_top"] > 0.3 \
+            and stats["glow_top"] > 1.5 * stats["glow_bottom"]:
+        return "aurora", "a dark sky glowing green or violet, like the northern lights", {}
     # geometric art: a plain background with lines, dots or shapes on it
     if stats["flat"] > 0.55:
         if stats["bg_luma"] > 170:
@@ -221,6 +236,38 @@ def suggest(stats, move):
     return "swirl", "nothing in particular: swirl the picture itself", {}
 
 
+def _vivid(rgb, top=235):
+    """RGB brightened until its strongest channel reaches TOP: the colour of
+    a glow, not of the dim picture it was photographed in."""
+    m = max(rgb) or 1
+    return tuple(min(255, c * top / m) for c in rgb)
+
+
+def aurora_colours(im, colours):
+    """Colours for the northern lights from a picture: its darkest colour as
+    the sky, the next as the land, its strongest green as the aurora, and its
+    reddest or most violet colour (if it has one) as the aurora high up."""
+    small = im.convert("RGB")
+    small.thumbnail((120, 120))
+    q = small.quantize(colors=16, method=Image.Quantize.MEDIANCUT)
+    pal = q.getpalette()[:16 * 3]
+    rgbs = [tuple(pal[i * 3:i * 3 + 3]) for _c, i in q.getcolors()]
+
+    def hls(rgb):
+        return colorsys.rgb_to_hls(*(c / 255 for c in rgb))
+
+    greens = [c for c in rgbs if 80 <= hls(c)[0] * 360 < 180 and hls(c)[2] > 0.25]
+    reds = [c for c in rgbs if (hls(c)[0] * 360 >= 260 or hls(c)[0] * 360 < 20) and hls(c)[2] > 0.25]
+    dark = [_hex_rgb(c) for c in colours[:2]]
+    green = _vivid(max(greens, key=lambda c: hls(c)[2] * hls(c)[1]) if greens else (63, 242, 140))
+    high = _vivid(max(reds, key=lambda c: hls(c)[2] * hls(c)[1]) if reds else (216, 64, 122), 220)
+    return [_rgb_hex(c) for c in dark + [green, high]]
+
+
+def _hex_rgb(text):
+    return tuple(int(text[i:i + 2], 16) for i in (1, 3, 5))
+
+
 def analyse(path):
     """Everything the Studio needs from PATH, as a dict:
     colors, preset, why, physics, loop (seconds or None), motion (or None)."""
@@ -233,5 +280,8 @@ def analyse(path):
     loop = None
     if move:
         loop = max(4.0, min(120.0, move["seconds"]))
-    return {"colors": palette(still), "preset": preset, "why": why, "physics": physics,
+    colors = palette(still)
+    if preset == "aurora":
+        colors = aurora_colours(still, colors)
+    return {"colors": colors, "preset": preset, "why": why, "physics": physics,
             "loop": loop, "motion": move, "stats": stats}
