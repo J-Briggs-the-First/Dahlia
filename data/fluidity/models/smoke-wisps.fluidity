@@ -1,16 +1,16 @@
 {
   "fluidity": 1,
-  "name": "Smoke",
-  "description": "Wisps of smoke curling up through still air.",
+  "name": "Coloured Smoke",
+  "description": "Plumes of magenta, amber and cyan smoke rising and mixing in the dark.",
   "preset": "smoke",
   "loop": 24,
-  "scale": 2.4,
-  "intensity": 1.4,
+  "scale": 2.2,
+  "intensity": 1.3,
   "seed": 5,
   "colors": [
-    "#040506",
-    "#191c21",
-    "#6d727b",
-    "#e7e9ec"
+    "#05040a",
+    "#ff3d7f",
+    "#ffb23a",
+    "#38d3ff"
   ]
 }

@@ -1,7 +1,7 @@
 {
   "fluidity": 1,
   "name": "Data Flow",
-  "description": "Blue and gold streams of particles colliding and swirling.",
+  "description": "Blue and gold particle streams circling a pair of vortices.",
   "preset": "particles",
   "loop": 16,
   "scale": 2.0,

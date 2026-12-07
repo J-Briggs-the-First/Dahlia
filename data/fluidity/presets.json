@@ -198,8 +198,8 @@
     ]
   },
   "smoke": {
-    "name": "Smoke",
-    "principle": "Buoyancy: warm smoke rises, and as it rises it mixes with the air and turns turbulent, curling into eddies and spreading out.",
+    "name": "Coloured smoke",
+    "principle": "Buoyancy: warm smoke rises, smoothly at first, then turning turbulent and curling into eddies that grow as it climbs and spreads. Plumes of different colours rise side by side and mix where they meet, lit from above.",
     "params": [
       {
         "id": "buoyancy",
@@ -214,7 +214,7 @@
         "label": "Turbulence",
         "min": 0,
         "max": 2,
-        "default": 1,
+        "default": 1.1,
         "step": 0.05
       },
       {
@@ -222,7 +222,7 @@
         "label": "Spread",
         "min": 0,
         "max": 1,
-        "default": 0.5,
+        "default": 0.6,
         "step": 0.05
       },
       {
@@ -231,6 +231,22 @@
         "min": -1,
         "max": 1,
         "default": 0.1,
+        "step": 0.05
+      },
+      {
+        "id": "plumes",
+        "label": "Plumes",
+        "min": 1,
+        "max": 3,
+        "default": 3,
+        "step": 1
+      },
+      {
+        "id": "drama",
+        "label": "Drama",
+        "min": 0,
+        "max": 1,
+        "default": 0.7,
         "step": 0.05
       }
     ]
@@ -320,8 +336,8 @@
     ]
   },
   "leaves": {
-    "name": "Leaves in the wind",
-    "principle": "Each leaf is a damped spring pushed by gusts: it bends with the wind and flutters at its own natural frequency, so no two leaves move in step.",
+    "name": "Dappled light",
+    "principle": "Sunlight through leaves: every gap acts as a pinhole camera, so the patches of sun are little round images of the sun, soft-edged where the sun's disc is only partly seen. Each branch sways as a damped spring pushed by gusts, at its own natural frequency.",
     "params": [
       {
         "id": "wind",
@@ -344,23 +360,53 @@
         "label": "Stiffness",
         "min": 0,
         "max": 1,
-        "default": 0.5,
+        "default": 0.4,
         "step": 0.05
       }
     ]
   },
   "particles": {
-    "name": "Particle streams",
-    "principle": "Particles ride the streamlines of a divergence-free flow. Two streams meet head-on and roll into a turbulent mixing layer where they collide.",
+    "name": "Vortex streams",
+    "principle": "Two vortices turning opposite ways: around them the streamlines are closed loops, so particles cycle round and round, fastest near the cores (speed ∝ 1/r, as in a real vortex). The pair turns slowly about its centre.",
     "params": [
       {
         "id": "flow",
         "label": "Flow speed",
-        "min": 0.3,
+        "min": 0.5,
         "max": 2,
         "default": 1,
         "step": 0.05
       },
+      {
+        "id": "turbulence",
+        "label": "Turbulence",
+        "min": 0,
+        "max": 2,
+        "default": 0.6,
+        "step": 0.05
+      },
+      {
+        "id": "density",
+        "label": "Lanes",
+        "min": 0.4,
+        "max": 2,
+        "default": 1,
+        "step": 0.05
+      },
+      {
+        "id": "spin",
+        "label": "Pair turns per loop",
+        "min": 0,
+        "max": 2,
+        "default": 1,
+        "step": 1
+      }
+    ]
+  },
+  "vectorfield": {
+    "name": "Flow field",
+    "principle": "An incompressible flow, the curl of a stream function made of travelling waves, drawn as streaks of light running along its streamlines (line integral convolution), like an animated wind map.",
+    "params": [
       {
         "id": "turbulence",
         "label": "Turbulence",
@@ -371,54 +417,88 @@
       },
       {
         "id": "density",
-        "label": "Density",
-        "min": 0.3,
-        "max": 2,
-        "default": 1,
-        "step": 0.05
-      }
-    ]
-  },
-  "vectorfield": {
-    "name": "Vector field",
-    "principle": "Arrows sample a divergence-free velocity field: each shows the flow's direction and speed at its point.",
-    "params": [
-      {
-        "id": "turbulence",
-        "label": "Turbulence",
-        "min": 0,
+        "label": "Streak density",
+        "min": 0.4,
         "max": 2,
         "default": 1,
         "step": 0.05
       },
       {
-        "id": "grid",
-        "label": "Grid size",
-        "min": 0.5,
+        "id": "length",
+        "label": "Streak length",
+        "min": 0.4,
         "max": 2,
         "default": 1,
         "step": 0.05
+      },
+      {
+        "id": "speed",
+        "label": "Speed",
+        "min": 1,
+        "max": 4,
+        "default": 1,
+        "step": 1
       }
     ]
   },
   "waves": {
     "name": "Interference",
-    "principle": "Waves from several moving sources add together (superposition): where crests meet they reinforce, where a crest meets a trough they cancel.",
+    "principle": "Waves from several moving sources add together (superposition): where crests meet they reinforce, where a crest meets a trough they cancel. Damping makes them fade as they spread.",
     "params": [
+      {
+        "id": "sources",
+        "label": "Sources",
+        "min": 1,
+        "max": 6,
+        "default": 3,
+        "step": 1
+      },
       {
         "id": "wavelength",
         "label": "Wavelength",
-        "min": 0.5,
+        "min": 0.4,
         "max": 2,
         "default": 1,
         "step": 0.05
       },
       {
-        "id": "sources",
+        "id": "orbit",
         "label": "Source orbit",
-        "min": 0.2,
+        "min": 0,
         "max": 1.5,
         "default": 0.9,
+        "step": 0.05
+      },
+      {
+        "id": "damping",
+        "label": "Damping",
+        "min": 0,
+        "max": 1,
+        "default": 0.3,
+        "step": 0.05
+      },
+      {
+        "id": "sharpness",
+        "label": "Sharpness",
+        "min": 0,
+        "max": 1,
+        "default": 0.3,
+        "step": 0.05
+      },
+      {
+        "id": "style",
+        "label": "Style (bands, lines, rainbow)",
+        "min": 0,
+        "max": 2,
+        "default": 0,
+        "step": 1
+      },
+      {
+        "id": "hue",
+        "label": "Colour shift",
+        "min": 0,
+        "max": 1,
+        "default": 0,
         "step": 0.05
       }
     ]

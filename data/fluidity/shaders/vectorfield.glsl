@@ -1,35 +1,60 @@
-// A vector field: a grid of small arrows (cool u_c2 when slow, hot u_c3 when
-// fast) showing the direction and speed of a swirling, divergence-free flow
-// over a dark background (u_c0) with faint grid lines (u_c1).
+// Flow field: the flow itself, drawn as streaks of light travelling along
+// its streamlines, like an animated wind map.
+//
+// The velocity is the curl of a stream function made of a few travelling
+// waves, ψ = Σ a·sin(k·x + φ − mωt), so it is divergence-free (an
+// incompressible flow) and its velocity is known exactly at every point.
+// For each point on screen the streamline is traced back a few steps
+// (line integral convolution): sparse specks of light along it are smeared
+// into streaks that run downstream. Every wave turns whole cycles per loop
+// and the streaks move whole steps along their lines: seamless.
+//
+// Physics: P_TURBULENCE, P_DENSITY, P_LENGTH, P_SPEED
+// Colours: u_c0 background, u_c1 slow flow, u_c2 → u_c3 faster flow
 
-float segment(vec2 p, vec2 a, vec2 b) {
-    vec2 pa = p - a;
-    vec2 ba = b - a;
-    float h = clamp(dot(pa, ba) / max(dot(ba, ba), 1e-5), 0.0, 1.0);
-    return length(pa - ba * h);
+vec2 flow_velocity(vec2 p, float ang) {
+    vec2 v = vec2(0.0);
+    for (int i = 0; i < 5; i++) {
+        float fi = float(i);
+        vec2 h = fl_hash2(vec2(fi, 4.0));
+        float th = h.x * TAU;
+        vec2 k = vec2(cos(th), sin(th)) * (0.8 + fi * 0.45 * (0.5 + P_TURBULENCE));
+        float a = 1.0 / (1.0 + fi * 0.8);
+        float m = 1.0 + floor(h.y * 2.0);                   // whole cycles per loop
+        float c = cos(dot(k, p) + h.y * TAU - ang * m);
+        v += a * c * vec2(k.y, -k.x);                       // the curl of a·sin(k·x …)
+    }
+    // a gentle stream along the whole field, so the flow goes somewhere
+    return v + vec2(0.6, 0.1);
 }
 
 vec4 fl_main(vec2 uv) {
     float ang = u_phase * TAU;
     vec2 p = fl_space(uv);
-    float cells = 6.0 * P_GRID;
-    vec2 g = p * cells;
-    vec2 cell = floor(g) + 0.5;
-    vec2 f = g - cell;
-    vec2 v = fl_curl(cell / cells * 0.8, vec2(1000.0), ang) * 0.35 * u_intensity * P_TURBULENCE;
-    float speed = length(v);
-    vec2 dir = v / max(speed, 1e-4);
-    float len = clamp(speed, 0.08, 0.42);
-    vec2 tip = dir * len;
-    vec2 tail = -dir * len;
-    float d = segment(f, tail, tip);
-    vec2 side = vec2(-dir.y, dir.x);
-    d = min(d, segment(f, tip, tip - dir * 0.16 + side * 0.1));
-    d = min(d, segment(f, tip, tip - dir * 0.16 - side * 0.1));
-    float px = cells * u_scale / u_res.y;
-    float arrow = smoothstep(px * 2.2, px * 0.6, d);
-    float gridline = smoothstep(px * 1.2, 0.0, min(abs(f.x + 0.5) , abs(f.y + 0.5)));
-    vec3 col = u_c0 + u_c1 * gridline * 0.5;
-    col = mix(col, mix(u_c2, u_c3, smoothstep(0.1, 0.5, speed)), arrow);
-    return vec4(col, 1.0);
+    float steps = 20.0;
+    float stepLen = 0.012 * P_LENGTH;
+    float speed = floor(P_SPEED + 0.5);
+    vec2 q = p;
+    float lit = 0.0;
+    float fast = 0.0;
+    for (int i = 0; i < 20; i++) {
+        float fi = float(i);
+        vec2 v = flow_velocity(q, ang);
+        float s = length(v);
+        if (i == 0) fast = s;
+        q -= v / max(s, 1e-3) * stepLen;                    // one step upstream
+        // sparse specks of light, fixed in the flow: tiny points, which the
+        // tracing smears into thin streaks along the streamline
+        vec2 g = q * 40.0 * P_DENSITY;
+        vec2 cell = floor(g);
+        vec2 jit = fl_hash2(cell + 7.0);
+        float speck = step(0.78, fl_hash(cell)) * smoothstep(0.25, 0.05, length(fract(g) - jit));
+        // a pulse that runs downstream: whole steps per loop, so it loops
+        float pulse = fract(fi / steps + u_phase * speed * 4.0 + fl_hash(cell + 3.3));
+        lit += speck * pow(1.0 - pulse, 3.0);
+    }
+    lit /= steps * 0.05;
+    vec3 tint = mix(u_c1, mix(u_c2, u_c3, smoothstep(1.0, 2.2, fast)), smoothstep(0.4, 1.4, fast));
+    vec3 col = u_c0 + tint * clamp(lit * u_intensity, 0.0, 1.5);
+    return vec4(col * fl_vignette(uv, 0.5), 1.0);
 }

@@ -11,6 +11,7 @@
   devkit.py screens IMAGE…      README screenshots: screens/1.jpg, 2.jpg … (1 shows the controls)
   devkit.py formats [DIR] [--from IMAGE]   one sample of every format Dahlia opens (PSD, AI, RAW, JXL…)
   devkit.py fluidity [MODEL]    run Fluidity in an off-screen GNOME Shell: frames, errors, CPU use
+  devkit.py scenes [SCENE…]     render Fluidity scenes off-screen: loop seam, motion, contact sheets
   devkit.py topbar [--shot PNG] try the top-bar extension in a GNOME Shell window, without logging out
                                 (--shot: off-screen, click the dahlia, save the open menu)
 """
@@ -1016,6 +1017,111 @@ kill $pid
                 subprocess.run(["fusermount", "-u", target], capture_output=True)
         shutil.rmtree(home, ignore_errors=True)
         shutil.rmtree(runtime, ignore_errors=True)
+
+
+_SCENES_SCRIPT = r"""
+import json, os, sys
+sys.path.insert(0, sys.argv[1])
+import gi
+gi.require_version('Gtk', '4.0'); gi.require_version('Gdk', '4.0'); gi.require_version('Gsk', '4.0')
+from gi.repository import Gtk, Gsk, Gdk
+Gtk.init()
+from PIL import Image, ImageChops, ImageDraw, ImageStat
+from dahlia import fluidity
+out, sheet_path, image, ids = sys.argv[2], sys.argv[3], sys.argv[4], sys.argv[5:]
+r = Gsk.GLRenderer.new(); r.realize_for_display(Gdk.Display.get_default())
+W, H = 640, 360
+report = {}
+tiles = []
+for mid in ids:
+    if mid.startswith('picture:'):            # a picture motion: swirl, ripple or sway
+        motion = mid[8:]
+        m = fluidity.wallpaper_model(motion)
+        m.update(id='picture-' + motion, image=image or m['image'],
+                 name='Your wallpaper: Swirl' if motion == 'swirl' else motion.title())
+        mid = m['id']
+    else:
+        m = fluidity.find_model(mid)
+    frames = []
+    for ph in (0.0, 0.25, 0.5, 0.9999995):
+        path = os.path.join(out, f"{mid}-{ph:.2f}.png")
+        fluidity.render_frame(m, ph, W, H, r).save_to_png(path)
+        frames.append(Image.open(path).convert('RGB'))
+    seam = max(ImageStat.Stat(ImageChops.difference(frames[0], frames[3])).mean)
+    move = max(ImageStat.Stat(ImageChops.difference(frames[0], frames[1])).mean)
+    sheet = Image.new('RGB', (W * 2 + 8, H * 2 + 8), 'white')
+    for i, f in enumerate(frames):
+        sheet.paste(f, ((i % 2) * (W + 8), (i // 2) * (H + 8)))
+    ImageDraw.Draw(sheet).text((8, 6), m['name'], fill=(255, 0, 128))
+    sheet.save(os.path.join(out, f"{mid}-sheet.png"))
+    report[mid] = {'seam': round(seam, 3), 'motion': round(move, 2)}
+    if sheet_path != '-':
+        big = os.path.join(out, f"{mid}-tile.png")
+        fluidity.render_frame(m, 0.3, 960, 540, r).save_to_png(big)
+        tiles.append((m['name'], Image.open(big).convert('RGB').resize((480, 270), Image.LANCZOS)))
+r.unrealize()
+if tiles:
+    from PIL import ImageFont
+    cols = 4
+    rows = (len(tiles) + cols - 1) // cols
+    sheet = Image.new('RGB', (cols * 480 + (cols - 1) * 6, rows * 270 + (rows - 1) * 6), (0, 0, 0))
+    font = ImageFont.truetype('/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf', 17)
+    for i, (name, tile) in enumerate(tiles):
+        over = Image.new('RGBA', tile.size, (0, 0, 0, 0))
+        d = ImageDraw.Draw(over)
+        w = d.textlength(name, font=font)
+        d.rounded_rectangle((6, 232, 20 + w, 262), radius=7, fill=(0, 0, 0, 150))
+        d.text((13, 237), name, font=font, fill=(255, 255, 255, 255))
+        tile = Image.alpha_composite(tile.convert('RGBA'), over).convert('RGB')
+        sheet.paste(tile, ((i % cols) * 486, (i // cols) * 276))
+    sheet.save(sheet_path, quality=88)
+print(json.dumps(report))
+"""
+
+
+def cmd_scenes(args):
+    """devkit.py scenes [SCENE…] [--out DIR] [--sheet FILE.jpg] [--image PICTURE]:
+    render Fluidity scenes off-screen at four points of their loop; report how
+    seamless the loop is and how much moves, and save a contact sheet of each
+    (default: every scene). --sheet also makes one labelled sheet of them all,
+    as in the README; picture:swirl / picture:ripple / picture:sway move
+    --image (default: your wallpaper)."""
+    from dahlia import fluidity
+
+    def option(name, default):
+        nonlocal args
+        if name in args:
+            i = args.index(name)
+            value = os.path.abspath(args[i + 1])
+            args = args[:i] + args[i + 2:]
+            return value
+        return default
+
+    out = option("--out", os.path.join(ROOT, "fluidity-shots"))
+    sheet = option("--sheet", "-")
+    image = option("--image", "")
+    os.makedirs(out, exist_ok=True)
+    ids = args or [m["id"] for m in fluidity.models()[0]]
+    display = f":{100 + os.getpid() % 10}"
+    xvfb = subprocess.Popen(["Xvfb", display, "-screen", "0", "800x600x24", "-nolisten", "tcp"],
+                            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    time.sleep(1)
+    try:
+        done = subprocess.run([sys.executable, "-c", _SCENES_SCRIPT, ROOT, out, sheet, image, *ids],
+                              env=dict(os.environ, DISPLAY=display, GDK_BACKEND="x11",
+                                       GTK_A11Y="none"), capture_output=True, text=True)
+    finally:
+        xvfb.terminate()
+    try:
+        report = json.loads(done.stdout.strip().splitlines()[-1])
+    except (ValueError, IndexError):
+        print(done.stderr[-3000:])
+        return 1
+    for mid, r in report.items():
+        say(f"{mid}: loop seam {r['seam']:.3f}, motion {r['motion']:.2f}",
+            r["seam"] < 0.5 and r["motion"] > 0.3)
+    say(f"frames and sheets: {out}" + (f"; contact sheet: {sheet}" if sheet != "-" else ""), True)
+    return 0
 
 
 def cmd_fluidity(args):
@@ -2262,7 +2368,8 @@ def cmd_rebrand(args):
 COMMANDS = {"doctor": cmd_doctor, "icons": cmd_icons, "gallery": cmd_gallery,
             "rebrand": cmd_rebrand,
             "run": cmd_run, "shot": cmd_shot, "test": cmd_test, "screens": cmd_screens,
-            "topbar": cmd_topbar, "formats": cmd_formats, "fluidity": cmd_fluidity}
+            "topbar": cmd_topbar, "formats": cmd_formats, "fluidity": cmd_fluidity,
+            "scenes": cmd_scenes}
 
 if __name__ == "__main__":
     if len(sys.argv) < 2 or sys.argv[1] not in COMMANDS:

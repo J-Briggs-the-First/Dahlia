@@ -227,13 +227,13 @@ and off from the [top-bar menu](#the-top-bar).
 | Dune Wind | **Saltation**: grains hop downwind, building ripples on the windward slopes and blowing off sharp crests; sinuous dunes with steep slip faces |
 | Molten Lava | **Viscous channel flow**: fastest in the middle, still at the banks (Poiseuille), which shears the crust into plates |
 | Cloud Drift | **Wind shear and convection**: higher clouds travel faster, and their tops billow |
-| Smoke | **Buoyancy**: smoke rises smoothly, then turns turbulent and spreads |
+| Coloured Smoke | **Buoyancy**: up to three coloured plumes rise smoothly, turn turbulent, spread and mix, lit from above |
 | Ink Bloom | **Incompressible flow**: dye folds and curls without gaining or losing volume |
 | Flow Lines | The **streamlines** of an incompressible flow, drawn exactly |
-| Rustling Leaves | **Damped springs**: each leaf bends with the gusts and flutters at its own frequency |
-| Data Flow | Particles on **streamlines**, two streams colliding in a turbulent mixing layer |
-| Vector Field | Arrows showing a flow's direction and speed |
-| Sound Waves | **Superposition**: rings from moving sources reinforce and cancel |
+| Dappled Light | **Pinhole images**: each gap in the leaves throws a round image of the sun on a wall; branches sway as damped springs in the gusts |
+| Data Flow | **Vortices**: two vortices turning opposite ways; particles cycle round their closed streamlines, fastest near the cores (speed ∝ 1/r) |
+| Flow Field | **Streamlines**: streaks of light run along an incompressible flow, like an animated wind map (line integral convolution) |
+| Sound Waves | **Superposition**: rings from up to six moving sources reinforce and cancel; drawn as bands, contour lines or a rainbow, with damping, sharpness and colour shift |
 | Golden Spiral | **Self-similarity**: logarithmic spirals zooming in for ever |
 | **Your wallpaper** | **Swirl**, **Ripple** (refraction through water) or **Sway** (wind) |
 
@@ -488,6 +488,7 @@ bin/dahlia path/to/image.jpg
 | `devkit.py test` | 99 automated checks with real key presses, in an off-screen display |
 | `devkit.py gallery` | Make `test-gallery/`: tricky test images (huge, tiny, rotated, broken…) |
 | `devkit.py formats` | One sample of every supported format (`--from PHOTO` to use your own) |
+| `devkit.py scenes [SCENE…]` | Render scenes off-screen: checks each loop is seamless and moves, saves frames (`--sheet FILE` makes a labelled contact sheet) |
 | `devkit.py fluidity [SCENE]` | Run Fluidity in an off-screen GNOME Shell: saves frames, reports errors and checks it pauses |
 | `devkit.py topbar` | Try the top-bar extension in a GNOME window, without logging out (`--shot FILE` saves a picture of its menu) |
 | `devkit.py shot IMAGE` | Screenshot Dahlia showing an image |

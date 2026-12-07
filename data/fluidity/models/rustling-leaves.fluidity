@@ -1,16 +1,16 @@
 {
   "fluidity": 1,
-  "name": "Rustling Leaves",
-  "description": "Leaves stirring in the breeze, with sunlight through the gaps.",
+  "name": "Dappled Light",
+  "description": "Sunlight through leaves stirring in the breeze, on a pale wall.",
   "preset": "leaves",
   "loop": 16,
-  "scale": 4.5,
+  "scale": 1.6,
   "intensity": 1.0,
   "seed": 6,
   "colors": [
-    "#0e230f",
-    "#2c5b1b",
-    "#7bb43a",
-    "#fff2c2"
+    "#2a3324",
+    "#5a6b4c",
+    "#e6dbc0",
+    "#fff4d4"
   ]
 }

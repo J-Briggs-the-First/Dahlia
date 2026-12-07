@@ -66,21 +66,41 @@ vec4 fl_main(vec2 uv) {
                                       vec2(4.0, 1000.0), 0.0) * 2.0);
     float stoss = smoothstep(0.05, 0.3, s) * (1.0 - smoothstep(0.7, 0.78, s));
     col *= 1.0 - P_RIPPLES * 0.12 * (ripple - 0.5) * stoss * (0.5 + diffuse);
-    // gusts: they come and go along the dunes, at random but in step with the loop
-    float gust = 0.5 + 0.5 * sin(TAU * (u_phase * 2.0 + fl_hash(vec2(floor(p.y * 1.5), 2.0))))
-               * P_GUSTS;
-    gust *= 0.6 + 0.4 * fl_noise(vec2(p.y * 2.0, 0.0), vec2(1000.0), ang * 2.0) * 2.0;
-    // streamers blowing off the crests, downwind
-    float off = smoothstep(0.65, 0.8, s) * (1.0 - smoothstep(0.95, 1.0, s));
-    vec2 sq = vec2(p.x * 3.0 - u_phase * 8.0 * k, p.y * 18.0);
-    float streak = fl_fbm3(sq, vec2(8.0, 1000.0), ang);
-    float blow = smoothstep(0.0, 0.35, streak) * off * gust * P_WIND;
-    // individual grains leaping off the crest
-    vec2 gq = vec2(p.x * 40.0 - u_phase * 64.0 * k, p.y * 40.0);
-    vec2 gc = floor(gq);
-    float grain = step(0.93, fl_hash(vec2(mod(gc.x, 64.0 * k), gc.y)))
-                * smoothstep(0.25, 0.0, length(fract(gq) - 0.5));
-    blow += grain * off * gust * P_WIND * 0.6;
+    // gusts: patches of stronger wind of every size, drifting downwind at
+    // random (flow noise moved whole tiles per loop, so it loops)
+    float gust = fl_fbm3(vec2(p.x * 0.5 - u_phase * 4.0, p.y * 0.9), vec2(4.0, 1000.0), ang);
+    gust = clamp(0.45 + 1.8 * gust * P_GUSTS + 0.35 * (1.0 - P_GUSTS), 0.0, 1.0);
+    // where sand can be lifted: crests and upper windward slopes, more where
+    // the slope faces the wind
+    float off = smoothstep(0.5, 0.78, s) * (1.0 - smoothstep(0.92, 1.0, s));
+    // streamers: thin, broken threads of sand in bands, each band racing
+    // downwind at its own random speed
+    float row = floor(p.y * 9.0);
+    float hr = fl_hash(vec2(row, 3.7));
+    float speed = 8.0 * (1.0 + floor(hr * 3.0)) * k;      // whole tiles per loop
+    vec2 sq = vec2(p.x * 2.4 - u_phase * speed, p.y * 22.0 + hr * 9.0);
+    float streak = fl_fbm3(sq, vec2(8.0, 1000.0), ang * (1.0 + floor(hr * 2.0)));
+    float thread = smoothstep(0.05, 0.4, streak) * (0.4 + 0.6 * fl_hash(vec2(row, 8.1)));
+    float blow = thread * off * gust * P_WIND;
+    // saltation: single grains hopping downwind in parabolic arcs, each lane
+    // of grains at its own speed, each grain at its own height and rhythm
+    for (int lane = 0; lane < 2; lane++) {
+        float fl = float(lane);
+        vec2 gq = vec2(p.x, p.y + fl * 0.37) * vec2(26.0, 46.0);
+        float grow = floor(gq.y);
+        float lh = fl_hash(vec2(grow, 5.0 + fl));
+        float kk = 48.0 + 8.0 * floor(lh * 4.0);          // cells per loop: whole, so it loops
+        float xm = gq.x - u_phase * kk * k;
+        float cell = floor(xm);
+        float id = mod(cell, kk * k);                     // the same grains come round again
+        vec2 h = fl_hash2(vec2(id, grow + fl * 31.0));
+        if (h.x < 0.82) continue;
+        float hop = fract(h.y * 7.0 + u_phase * floor(3.0 + h.x * 9.0));   // where in its hop
+        float arc = 4.0 * hop * (1.0 - hop) * (0.2 + 0.6 * h.y);          // a parabola
+        vec2 local = vec2(fract(xm) - 0.5, fract(gq.y) - 0.85 + arc);
+        float g = smoothstep(0.18, 0.0, length(local * vec2(1.0, 1.7)));
+        blow += g * off * gust * P_WIND * 0.75;
+    }
     col = mix(col, u_c3, clamp(blow * u_intensity, 0.0, 0.85));
     // haze towards the horizon, and a pale sky above it
     float haze = smoothstep(0.55, 0.0, uv.y - horizon);
