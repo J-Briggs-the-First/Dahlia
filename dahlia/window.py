@@ -17,6 +17,7 @@ from .canvas import WHEEL_STEP, ImageCanvas  # noqa: E402
 from . import curated, jpegtools, trash  # noqa: E402
 from .dialogs import PropertiesWindow, RenameWindow  # noqa: E402
 from .grid import FolderGrid  # noqa: E402
+from .info import InfoPanel, image_info  # noqa: E402
 from .loader import ALL_EXTENSIONS, MIME_TYPES, WRITABLE_FORMATS, ImageLoader, list_images  # noqa: E402
 
 
@@ -35,7 +36,7 @@ KEYMAP = {
     "r": "rotate-right", "R": "rotate-left", "h": "flip-h", "v": "flip-v",
     "Delete": "trash", "KP_Delete": "trash",
     "F1": "app.shortcuts", "question": "app.shortcuts",
-    "s": "pin", "g": "grid", "F2": "rename", "Menu": "context-menu",
+    "s": "pin", "g": "grid", "F2": "rename", "Menu": "context-menu", "i": "info",
 }
 
 # Convert To: (GdkPixbuf writer, menu label, extension for the copy)
@@ -160,6 +161,10 @@ class DahliaWindow(Gtk.ApplicationWindow):
         self.grid.connect("chosen", self._on_grid_chosen)
         self.grid.selection.connect("notify::selected", lambda *_: self._write_state())
         self.overlay.add_overlay(self.grid)
+
+        # The info overlay (I): the essentials over the picture, under the bars.
+        self.info_panel = InfoPanel()
+        self.overlay.add_overlay(self.info_panel)
 
         # Faded with CSS rather than a Gtk.Revealer: menus can't open from
         # inside a Revealer.
@@ -546,6 +551,8 @@ class DahliaWindow(Gtk.ApplicationWindow):
             self._refresh_recent_menu()
         elif key == "order":
             self._rescan()
+        elif key == "info_overlay":
+            self._update_info_panel()
 
     def _on_close_request(self, *_):
         self.recent.disconnect(self._refresh_recent_menu)
@@ -573,12 +580,14 @@ class DahliaWindow(Gtk.ApplicationWindow):
         elif self.files:
             self.grid.set_files(self.files, self.index)
             self.grid.set_visible(True)
+            self._update_info_panel()
             self.grid.view.grab_focus()
             self.grid.focus_current()
             self._write_state()
 
     def hide_grid(self):
         self.grid.set_visible(False)
+        self._update_info_panel()
         self.canvas.grab_focus()
         self._write_state()
 
@@ -601,6 +610,7 @@ class DahliaWindow(Gtk.ApplicationWindow):
         self._refresh_pinned_menu()
         self._refresh_curated_menu()
         self._update_star()
+        self._update_info_panel()
         self._write_state()
 
     def _update_star(self):
@@ -790,6 +800,10 @@ class DahliaWindow(Gtk.ApplicationWindow):
             action.connect("activate", lambda _a, _p, fn=fn: fn())
             self.add_action(action)
 
+        info = Gio.SimpleAction.new_stateful(
+            "info", None, GLib.Variant.new_boolean(self.settings["info_overlay"]))
+        info.connect("activate", lambda *_: self.toggle_info())
+        self.add_action(info)
         pin = Gio.SimpleAction.new_stateful("pin", None, GLib.Variant.new_boolean(False))
         pin.connect("activate", lambda *_: self.toggle_pin())
         self.add_action(pin)
@@ -847,6 +861,33 @@ class DahliaWindow(Gtk.ApplicationWindow):
             self.title_label.set_label(APP_NAME)
             self.set_title(APP_NAME)
         self._update_info()
+        self._update_info_panel()
+
+    # ========================================================= info overlay
+
+    def toggle_info(self):
+        """I: show or hide the info overlay (remembered between sessions)."""
+        self.settings["info_overlay"] = not self.settings["info_overlay"]
+        self._update_info_panel()
+        self._write_state()
+
+    def _update_info_panel(self):
+        on = bool(self.settings["info_overlay"])
+        action = self.lookup_action("info")
+        if action is not None:
+            action.set_state(GLib.Variant.new_boolean(on))
+        path = self.current_path
+        show = on and path is not None and not self.grid.get_visible()
+        if show:
+            w = h = 0
+            image = self.image
+            if image is not None and image.path == path and not image.error:
+                pb = self.edited
+                w, h = (pb.get_width(), pb.get_height()) if pb else (image.width, image.height)
+            position = (self.index + 1, len(self.files)) if len(self.files) > 1 else None
+            self.info_panel.show_info(image_info(
+                path, w, h, position, self.recent.count(path), path in self.pins))
+        self.info_panel.set_reveal_child(show)
 
     def _update_info(self):
         parts = []
@@ -1537,6 +1578,8 @@ class DahliaWindow(Gtk.ApplicationWindow):
             "settings_open": getattr(self.get_application(), "settings_window", None) is not None,
             "pinned": self.current_path is not None and self.current_path in self.pins,
             "pins": self.pins.list(),
+            "info_visible": self.info_panel.get_reveal_child(),
+            "info_lines": self.info_panel.lines() if self.info_panel.get_reveal_child() else [],
             "curated_menu": self._curated_menu_items(),
             "curated_open": getattr(self, "curated_window", None) is not None,
             "curated_cards": (self.curated_window.card_paths()

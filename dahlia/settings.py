@@ -101,6 +101,7 @@ class Settings:
         "multiple_windows": False,   # opening an image from Files / the terminal gets a new window
         "order": "name",             # name | newest | oldest
         "recent_limit": 50,          # how many viewed images Most viewed remembers
+        "info_overlay": False,       # I: camera settings, size and file over the picture
         # Fluidity (drawn by the top-bar extension, which reads this file too)
         "fluidity_enabled": False,
         "fluidity_model": "midnight-water",   # a model's file name, or "wallpaper"

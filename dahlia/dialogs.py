@@ -561,6 +561,7 @@ SHORTCUT_GROUPS = [
         ("mouse:Double-click", "Fullscreen on / off"),
         ("F11", "Fullscreen on / off"),
         ("g", "All images in the folder (grid)"),
+        ("i", "Info overlay: camera settings, size and file, over the picture"),
         ("F5", "Slideshow"),
         ("Escape", "Leave slideshow or fullscreen; otherwise close the window"),
     ]),

@@ -70,6 +70,7 @@ stop, and they fade out with the cursor. They also come up briefly when you chan
 | Close the window | **Esc** (when you're not in fullscreen or a slideshow), or **Ctrl+W** |
 | Rename, convert, copy… | **Right-click** the picture |
 | See the whole folder | **G** |
+| Camera settings over the picture | **I** |
 | Star an image | **S**, or click the ☆ next to the file name |
 | Slideshow | **F5** (**Esc** stops) |
 | Rotate / flip | **R** and **Shift+R** / **H** and **V**, then **Ctrl+S** to save |
@@ -99,6 +100,16 @@ there you can:
   name;
 - **Open** one (double-click or **Enter**), show it in its folder, or play them all as a
   **Slideshow**.
+
+### The info overlay
+
+Press **I** for the essentials over the picture, without opening Properties: the exposure as a
+row of chips (shutter speed, aperture, ISO, focal length, exposure compensation), the camera and
+lens, when the photo was taken, its size in pixels and megapixels, the file's size and format,
+where it sits in the folder, how often you've viewed it, and where it was taken. It follows you
+from image to image, never gets in the way of dragging or zooming, steps aside for the folder
+grid, and stays on until you press **I** again (even after a restart). Also **View ▸ Info
+Overlay**.
 
 ### See the whole folder
 
@@ -564,7 +575,7 @@ bin/dahlia path/to/image.jpg
 |---|---|
 | `devkit.py doctor` | Check this machine has everything Dahlia needs |
 | `devkit.py run IMAGE` | Run Dahlia and restart it whenever you save a source file |
-| `devkit.py test` | 107 automated checks with real key presses, in an off-screen display |
+| `devkit.py test` | 111 automated checks with real key presses, in an off-screen display |
 | `devkit.py gallery` | Make `test-gallery/`: tricky test images (huge, tiny, rotated, broken…) |
 | `devkit.py formats` | One sample of every supported format (`--from PHOTO` to use your own) |
 | `devkit.py scenes [SCENE…]` | Render scenes off-screen: checks each loop is seamless and moves, saves frames (`--sheet FILE` makes a labelled contact sheet, `--cols N` tiles across) |

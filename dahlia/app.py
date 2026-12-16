@@ -39,7 +39,7 @@ MENU = [
     ("_View", [
         [("Zoom _In", "win.zoom-in", "plus"), ("Zoom _Out", "win.zoom-out", "minus"),
          ("Best _Fit", "win.zoom-fit", "f"), ("_Actual Size", "win.zoom-100", "1")],
-        [("All _Images in Folder", "win.grid", "g")],
+        [("All _Images in Folder", "win.grid", "g"), ("_Info Overlay", "win.info", "i")],
         [("_Slideshow", "win.slideshow", "F5"), ("Slideshow of _Starred", "app.starred-slideshow", None),
          ("F_ullscreen", "win.fullscreen", "F11")],
     ]),

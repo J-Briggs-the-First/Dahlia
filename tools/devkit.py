@@ -1768,6 +1768,51 @@ def _check_recent_limit(check):
     shutil.rmtree(tmp, ignore_errors=True)
 
 
+def _check_info_overlay(check):
+    """I shows the camera settings, size and file over the picture, follows
+    you from image to image, steps aside for the grid, and is remembered."""
+    from PIL import Image, ExifTags
+    tmp = tempfile.mkdtemp(prefix="dahlia-info-")
+    tags = {v: k for k, v in ExifTags.TAGS.items()}
+    exif = Image.Exif()
+    exif[tags["Make"]] = "Fujifilm"
+    exif[tags["Model"]] = "X-T5"
+    exif[ExifTags.IFD.Exif] = {tags["ExposureTime"]: 1 / 250, tags["FNumber"]: 2.8,
+                               tags["ISOSpeedRatings"]: 200, tags["FocalLength"]: 23.0,
+                               tags["DateTimeOriginal"]: "2026:03:14 18:42:05"}
+    photo = os.path.join(tmp, "a-photo.jpg")
+    Image.new("RGB", (1600, 1100), (40, 90, 160)).save(photo, exif=exif)
+    plain = os.path.join(tmp, "b-plain.png")
+    Image.new("RGB", (640, 440), (200, 80, 40)).save(plain)
+    with Headless(photo) as h:
+        h.key("i")
+        st = h.wait_for(lambda st: st.get("info_visible") and len(st.get("info_lines", [])) > 3,
+                        5, "the info overlay")
+        text = " | ".join(st["info_lines"])
+        check("I shows the info overlay: exposure, camera, when taken, size and file",
+              all(t in text for t in ("1/250 s", "f/2.8", "ISO 200", "23 mm", "Fujifilm X-T5",
+                                      "14 March 2026", "1600 × 1100", "JPEG", "1 of 2")), text)
+        h.key("Right")
+        st = h.wait_for(lambda st: "b-plain.png" in st.get("info_lines", [""])[:1], 5,
+                        "the overlay to follow")
+        text = " | ".join(st["info_lines"])
+        check("…follows you to the next image (a picture without camera details: just its size "
+              "and file)", "640 × 440" in text and "PNG" in text and "f/" not in text, text)
+        h.key("g")
+        hidden = not h.wait_for(lambda st: st.get("grid_visible"), 5, "the grid")["info_visible"]
+        h.key("g")
+        back = h.wait_for(lambda st: not st.get("grid_visible"), 5, "the grid to close")
+        check("…steps aside for the folder grid, and comes back after it",
+              hidden and back["info_visible"])
+        h.key("i")
+        off = h.wait_for(lambda st: not st.get("info_visible"), 5, "the overlay to hide")
+        with open(os.path.join(h.config_home, "dahlia", "settings.json")) as fh:
+            saved = json.load(fh).get("info_overlay")
+        check("…and I hides it again; the choice is remembered", not off["info_visible"]
+              and saved is False)
+    shutil.rmtree(tmp, ignore_errors=True)
+
+
 def _check_curated(check):
     """The Curated menu holds the 12 most used curated images; the rest, and
     the tools to add, edit and remove them, are in the Curated window."""
@@ -2213,6 +2258,7 @@ def cmd_test(_args):
     _check_submenus(check, files[0])
     _check_recent_limit(check)
     _check_curated(check)
+    _check_info_overlay(check)
     _check_fluidity(check, files[0])
     _check_studio(check)
     in_folder = loader.list_images(fmt_dir)
