@@ -73,7 +73,8 @@ float au_surge(float s, float i, float ang) {
     float on = smoothstep(-0.2 + 0.12 * P_ACTIVITY, 0.25, n + 0.12 * fl_noise(vec2(s * 2.3, i + 0.5), vec2(1000.0), -ang));
     // the whole curtain pulses slowly
     float pulse = 0.82 + 0.18 * sin(TAU * (u_phase * (2.0 + i) + i * 0.37));
-    return on * pulse;
+    // a gap dims a curtain, it doesn't put the display out
+    return mix(0.3, 1.0, on) * pulse;
 }
 
 // The fold map: how far the curtain at screen X has been pushed sideways.
@@ -105,7 +106,7 @@ vec3 au_aurora(vec2 uv, float x, float ys, float ang) {
         float tilt = (fl_hash(vec2(i, 2.0)) - 0.5) * 0.22;
         // where the curtain swings towards us it stands higher, and taller
         float near = fl_noise(vec2(s * 1.1 - u_phase * 4.0, i * 9.1), vec2(4.0, 1000.0), ang)
-                   + 0.45 * fl_noise(vec2(s * 2.6, i * 3.7 + 5.0), vec2(1000.0), -ang * 2.0)
+                   + 0.6 * fl_noise(vec2(s * 3.2, i * 3.7 + 5.0), vec2(1000.0), -ang * 2.0)
                    + 0.9 * fl_noise(vec2(s * 0.45, i * 1.3 + 2.0), vec2(1000.0), ang);
         float low = base + tilt * s + 0.03 * s * s - 0.11 * (0.6 + 0.4 * P_FOLDS) * near;
         tall *= 1.0 + 0.8 * near;
@@ -120,12 +121,13 @@ vec3 au_aurora(vec2 uv, float x, float ys, float ang) {
         float bottom = smoothstep(-0.004, 0.01, h);        // the electrons stop: a sharp edge
         float hp = max(h, 0.0);
         float green = bottom * exp(-hp / (0.36 * H));
-        float red = smoothstep(0.25 * H, 0.85 * H, h) * exp(-max(h - 0.85 * H, 0.0) / (0.9 * H));
+        // red oxygen only well above the green, at the tops of the rays
+        float red = smoothstep(0.45 * H, 1.05 * H, h) * exp(-max(h - 1.05 * H, 0.0) / (0.9 * H));
         float fr = exp(-pow((h - 0.006) / 0.009, 2.0)) * smoothstep(0.5, 1.6, act);
         float under = 0.06 * exp(min(h, 0.0) / 0.025);     // scattered glow below
         float surge = au_surge(s, i, ang);
-        vec3 em = u_c2 * (green * (0.55 + 0.6 * ray) + under)
-                + u_c3 * red * (0.35 + 0.25 * act) * (0.6 + 0.6 * ray)
+        vec3 em = u_c2 * (green * (0.8 + 0.8 * ray) + under)
+                + u_c3 * red * (0.25 + 0.2 * act) * (0.6 + 0.6 * ray)
                 + fringe_col * fr * 0.9;
         e_sum += em * surge * dens * vis * (0.75 + 0.25 * i);
     }

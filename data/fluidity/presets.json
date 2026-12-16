@@ -359,6 +359,76 @@
       }
     ]
   },
+  "undies": {
+    "name": "Knickers",
+    "principle": "Eight cuts of knickers, each drawn from its half-width at every height (brief, bikini, high-waist, thong, string bikini, boyshorts, hipster and frills), in plain fabrics, dots, stripes, hearts and gingham, some with lace and a bow. They hang in three layers that cast shadows on each other; neighbouring rows drift opposite ways by whole cells per loop, and each piece sways, spins, ripples, turns over, folds in half or rolls up, every rhythm a whole number of beats per loop.",
+    "params": [
+      {
+        "id": "drift",
+        "label": "Drift",
+        "min": 0,
+        "max": 2,
+        "default": 1,
+        "step": 1
+      },
+      {
+        "id": "tumble",
+        "label": "Tumble",
+        "min": 0,
+        "max": 1,
+        "default": 0.5,
+        "step": 0.05
+      },
+      {
+        "id": "fold",
+        "label": "Folding",
+        "min": 0,
+        "max": 1,
+        "default": 0.6,
+        "step": 0.05
+      },
+      {
+        "id": "flutter",
+        "label": "Flutter",
+        "min": 0,
+        "max": 1.5,
+        "default": 0.7,
+        "step": 0.05
+      },
+      {
+        "id": "frills",
+        "label": "Frills",
+        "min": 0,
+        "max": 1,
+        "default": 0.5,
+        "step": 0.05
+      },
+      {
+        "id": "patterns",
+        "label": "Patterns",
+        "min": 0,
+        "max": 1,
+        "default": 0.7,
+        "step": 0.05
+      },
+      {
+        "id": "variety",
+        "label": "Colour variety",
+        "min": 0,
+        "max": 1,
+        "default": 0.5,
+        "step": 0.05
+      },
+      {
+        "id": "crowd",
+        "label": "Crowd",
+        "min": 0,
+        "max": 1,
+        "default": 0.85,
+        "step": 0.05
+      }
+    ]
+  },
   "sand": {
     "name": "Wind on dunes",
     "principle": "Wind drives saltation: sand grains hop downwind, piling up into ripples that creep along the dune faces and blowing off the sharp crests in gusty streamers. The dunes have irregular, sinuous crests with steep, shaded slip faces.",

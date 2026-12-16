@@ -326,18 +326,23 @@ export class Fluidity {
         this._views = [];
     }
 
+    // How a monitor is covered: 'fullscreen' (a video or a game, say),
+    // 'maximised', or null when some of the desktop shows.
     _covered(index) {
         const ws = global.workspace_manager.get_active_workspace();
+        let how = null;
         for (const actor of global.get_window_actors()) {
             const w = actor.meta_window;
             if (!w || w.minimized || w.get_monitor() !== index || !w.located_on_workspace(ws))
                 continue;
             if (w.get_window_type() !== Meta.WindowType.NORMAL)
                 continue;
-            if (w.is_fullscreen() || w.get_maximized() === Meta.MaximizeFlags.BOTH)
-                return true;
+            if (w.is_fullscreen())
+                return 'fullscreen';
+            if (w.get_maximized() === Meta.MaximizeFlags.BOTH)
+                how = 'maximised';
         }
-        return false;
+        return how;
     }
 
     _hidden() {
@@ -356,13 +361,18 @@ export class Fluidity {
         const seconds = (GLib.get_monotonic_time() - this._start) / 1e6;
         const phase = ((seconds * this._s.speed) / m.loop) % 1;
         // On X11 GNOME draws every monitor as one stage, so a redraw for one
-        // monitor repaints them all. While any monitor is covered (a video
-        // playing fullscreen, say), pause everywhere to keep the GPU quiet.
+        // monitor repaints them all. While something plays fullscreen on any
+        // monitor (a video or a game), pause everywhere to keep the GPU quiet;
+        // a maximised window only pauses its own monitor.
         const x11 = !Meta.is_wayland_compositor();
-        const anyCovered = x11 && this._views.some(v => this._covered(v.monitor.index));
-        for (const v of this._views) {
-            if (hidden || anyCovered || this._covered(v.monitor.index))
-                continue;
+        const covered = this._views.map(v => this._covered(v.monitor.index));
+        const anyFullscreen = x11 && covered.includes('fullscreen');
+        this._views.forEach((v, i) => {
+            const still = hidden || anyFullscreen || covered[i] !== null;
+            // every view draws its first frame, even when it starts paused:
+            // a shader that never had its settings draws black
+            if (still && v.drawn)
+                return;
             v.effect.setValues({
                 u_p: [phase, m.scale, m.intensity, m.seed],
                 u_res: [v.monitor.width, v.monitor.height],
@@ -370,8 +380,10 @@ export class Fluidity {
                 u_k0: m.physics.slice(0, 4), u_k1: m.physics.slice(4, 8),
             });
             v.effect.queue_repaint();
-            drawing++;
-        }
+            v.drawn = true;
+            if (!still)
+                drawing++;
+        });
         this.drawing = drawing;
         const wait = drawing ? Math.round(1000 / this._s.fps) : CHECK_MS;
         this._timer = GLib.timeout_add(GLib.PRIORITY_DEFAULT_IDLE, wait, () => this._tick());
