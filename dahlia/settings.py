@@ -241,6 +241,10 @@ class RecentImages:
     def count(self, path):
         return self._items.get(path, {}).get("count", 0)
 
+    def last(self, path):
+        """When PATH was last viewed (0 if it isn't remembered)."""
+        return self._items.get(path, {}).get("last", 0.0)
+
     def connect(self, fn):
         self._listeners.append(fn)
 
@@ -263,13 +267,25 @@ class RecentImages:
 
 class PinnedImages:
     """Images starred as Important. Shared with the top-bar extension through
-    ~/.local/state/dahlia/pins.json (newest pin first)."""
+    ~/.local/state/dahlia/pins.json (newest pin first). Each may also have a
+    title of your own and be kept on the Curated menu whatever its views."""
 
     def __init__(self, path=None):
         self.path = path or os.path.join(STATE_DIR, "pins.json")
         raw = _load(self.path).get("images", {})
         self._items = {p: float(v.get("pinned_at", 0)) for p, v in raw.items()
                        if isinstance(v, dict)}
+        self._meta = {}
+        for p, v in raw.items():
+            if not isinstance(v, dict):
+                continue
+            meta = {}
+            if isinstance(v.get("title"), str) and v["title"].strip():
+                meta["title"] = v["title"].strip()
+            if v.get("keep") is True:
+                meta["keep"] = True
+            if meta:
+                self._meta[p] = meta
         self._listeners = []
 
     def __len__(self):
@@ -285,7 +301,54 @@ class PinnedImages:
             self._items[path] = time.time()
         else:
             del self._items[path]
+            self._meta.pop(path, None)
         self._changed()
+
+    def add(self, paths):
+        """Star every one of PATHS at once (one save, one change)."""
+        now = time.time()
+        new = [p for p in paths if p not in self._items]
+        for i, p in enumerate(new):
+            self._items[p] = now - i * 1e-3        # keeps the order they came in
+        if new:
+            self._changed()
+        return len(new)
+
+    def restore(self, path, pinned_at, title=None, keep=False):
+        """Star PATH again exactly as it was (Undo after Remove)."""
+        self._items[path] = pinned_at
+        self._meta.pop(path, None)
+        self._set_meta(path, title, keep)
+        self._changed()
+
+    def title(self, path):
+        """The title you gave PATH, or None."""
+        return self._meta.get(path, {}).get("title")
+
+    def keep(self, path):
+        """True when PATH stays on the Curated menu whatever its views."""
+        return self._meta.get(path, {}).get("keep", False)
+
+    def pinned_at(self, path):
+        return self._items.get(path, 0.0)
+
+    def edit(self, path, title=None, keep=False):
+        """Give PATH a title (None or blank: its file name) and keep it on the
+        menu or not."""
+        if path not in self._items:
+            return
+        self._meta.pop(path, None)
+        self._set_meta(path, title, keep)
+        self._changed()
+
+    def _set_meta(self, path, title, keep):
+        meta = {}
+        if title and title.strip():
+            meta["title"] = title.strip()
+        if keep:
+            meta["keep"] = True
+        if meta:
+            self._meta[path] = meta
 
     def toggle(self, path):
         self.set(path, path not in self._items)
@@ -295,6 +358,8 @@ class PinnedImages:
         """A file was renamed: it stays starred."""
         if old in self._items:
             self._items[new] = self._items.pop(old)
+            if old in self._meta:
+                self._meta[new] = self._meta.pop(old)
             self._changed()
 
     def list(self):
@@ -311,7 +376,8 @@ class PinnedImages:
 
     def _changed(self):
         try:
-            _save(self.path, {"images": {p: {"pinned_at": t} for p, t in self._items.items()}})
+            _save(self.path, {"images": {p: dict(self._meta.get(p, {}), pinned_at=t)
+                                         for p, t in self._items.items()}})
         except OSError:
             pass
         for fn in list(self._listeners):

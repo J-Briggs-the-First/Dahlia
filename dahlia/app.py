@@ -17,7 +17,8 @@ from .window import DahliaWindow, save_widget_png  # noqa: E402
 
 # (label, action, accel shown in the menu).  Keys that the window handles
 # itself are only *displayed* here, so they are never processed twice.
-# "RECENT" and "PINNED" are submenus the window fills in.
+# "RECENT" and "PINNED" are submenus the window fills in; a title with the
+# sections "CURATED" is a whole menu the window fills in (your starred images).
 MENU = [
     ("_File", [
         [("_New Window", "app.new-window", None), ("_Open…", "win.open", None),
@@ -52,6 +53,7 @@ MENU = [
         [("Flip _Horizontally", "win.flip-h", "h"), ("Flip _Vertically", "win.flip-v", "v")],
         [("Image _Properties", "win.image-properties", None)],
     ]),
+    ("_Curated", "CURATED"),
     ("_Help", [
         [("_Keyboard Shortcuts", "app.shortcuts", "F1")],
         [(f"_About {APP_NAME}", "app.about", None)],
@@ -88,6 +90,7 @@ OPTIONS = [
     ("fluidity-settings", "", "Show Settings ▸ Fluidity (the desktop in motion)"),
     ("studio", "", "Open Fluidity Studio (with a .fluidity file, or a picture or GIF for inspiration)"),
     ("starred", "", "Open your starred images (add -s -f for a fullscreen slideshow)"),
+    ("curated", "", "Show your curated images, to open, add, edit or remove them"),
     ("pin", "p", "Pin FILEs as Important (doesn't open them)"),
     ("unpin", "u", "Unpin FILEs"),
     ("list-pinned", "", "Print the pinned images, newest first"),
@@ -97,12 +100,16 @@ OPTIONS = [
 
 
 def build_menu():
-    """The menu bar, plus the (empty) models each window fills with recent
-    and pinned images."""
+    """The menu bar, plus the (empty) models each window fills with recent,
+    pinned and curated (starred) images."""
     bar = Gio.Menu()
     recent = Gio.Menu()
     pinned = Gio.Menu()
+    curated = Gio.Menu()
     for title, sections in MENU:
+        if sections == "CURATED":
+            bar.append_submenu(title, curated)
+            continue
         menu = Gio.Menu()
         for section in sections:
             sec = Gio.Menu()
@@ -120,7 +127,7 @@ def build_menu():
                 sec.append_item(item)
             menu.append_section(None, sec)
         bar.append_submenu(title, menu)
-    return bar, recent, pinned
+    return bar, recent, pinned, curated
 
 
 class DahliaApp(Gtk.Application):
@@ -194,9 +201,9 @@ class DahliaApp(Gtk.Application):
         return self.windows[-1] if self.windows else None
 
     def new_window(self):
-        menubar, recent_menu, pinned_menu = build_menu()
+        menubar, recent_menu, pinned_menu, curated_menu = build_menu()
         win = DahliaWindow(self, menubar, recent_menu, pinned_menu,
-                           self.settings, self.recent, self.pins)
+                           self.settings, self.recent, self.pins, curated_menu=curated_menu)
         win.connect("close-request", self._on_close)
         self.windows.append(win)
         return win
@@ -320,6 +327,14 @@ class DahliaApp(Gtk.Application):
                 self.open_studio(path=target)
             else:
                 self.open_studio(inspire=target)
+            return 0
+
+        if opts.contains("curated"):
+            win = self.window or self.new_window()
+            win.present()
+            if not win.files:
+                win.canvas.show_message("Open an image with Ctrl+O, or drop one here")
+            win.manage_curated()
             return 0
 
         if opts.contains("settings") or opts.contains("fluidity-settings"):

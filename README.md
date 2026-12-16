@@ -83,6 +83,23 @@ Press **S** (or click the ☆ beside the file name) and the star turns gold. Sta
 under **File ▸ Open Pinned**, at the top of the [top-bar menu](#the-top-bar), and in
 **Settings ▸ Pinned & Recent**, where you can unstar them.
 
+The **Curated** menu keeps to your **12 most used** starred images (the ones you view most, plus
+any you keep there). Pick one and ← / → step through the curated images alone, wherever they
+are; **View Curated**, **Curated as a Grid** and **Curated Slideshow** show them all.
+
+**More…** and **Manage Curated…** (or `dahlia --curated`) open the **Curated** window. It shows
+every curated image as a card: first the ones on the menu, then the rest under **More**. From
+there you can:
+
+- **Add** images, several at once (**Ctrl+O**);
+- **Edit** one (**F2**, or ⋮ ▸ **Edit…**): give it a title of your own, shown instead of its
+  file name, and keep it **always on the menu**, marked with a pin;
+- **Remove** one (**Delete**, or ⋮ ▸ **Remove from Curated**), with **Undo** (**Ctrl+Z**);
+- **Search** titles, names and folders (**Ctrl+F**), and sort by most used, recently starred or
+  name;
+- **Open** one (double-click or **Enter**), show it in its folder, or play them all as a
+  **Slideshow**.
+
 ### See the whole folder
 
 Press **G** for a grid of every image in the folder, with the current one highlighted. Use the
@@ -276,8 +293,9 @@ meets the first exactly and it never jumps.
 
 **What it costs.** Fluidity is drawn by your graphics card inside GNOME Shell, with nothing
 running on the processor between frames. It stops drawing whenever nobody can see it: when a
-maximised or fullscreen window covers the screen (on an X11 session, any of your screens, since X11
-redraws them all together), in the Activities overview, when the screen is
+maximised or fullscreen window covers that screen (and on an X11 session, which redraws every
+screen together, on all your screens while a video or game plays fullscreen on any of them), in
+the Activities overview, when the screen is
 locked, when **Reduce Animation** is on in GNOME's Accessibility settings, and (if you want) on
 battery. To make it lighter still, lower the **Frame rate** (slow scenes look smooth at 15) or set
 **Detail** to **Light**. It needs the top-bar extension switched on.
@@ -314,6 +332,32 @@ their light crosses more air.
 The four colours are the night sky, the land, the aurora's green, and its colour high up (red, or
 violet). A photo of an aurora in **From a Picture or GIF…** picks the Northern Lights motion and
 takes its colours.
+
+### Knicker Parade
+
+![Knicker Parade](screens/19.jpg)
+
+Something playful: a whole screen of knickers, of every kind. There are briefs, bikinis,
+high-waists, thongs, string bikinis, boyshorts, hipsters and frilly ones. They come in plain
+fabrics, polka dots, stripes, hearts, gingham and pinstripes, some with lace edges, a contrasting
+waistband and a bow. They hang in three layers, the nearest biggest, and cast soft shadows on the
+ones behind. Neighbouring rows drift opposite ways, so the pieces pass each other. On the way,
+each one sways and sometimes spins, its fabric ripples and catches the light, and now and then it
+turns over to show its back, folds in half and opens out again, or rolls up from the bottom and
+unrolls.
+
+| Setting | What it changes |
+|---|---|
+| Drift | Still, drifting, or drifting twice as fast |
+| Tumble | How much they sway, and how many spin round |
+| Folding | How many turn over or fold in half |
+| Flutter | How much the fabric ripples, and how many roll up |
+| Frills | How many have lace edges and bows |
+| Patterns | How many are patterned rather than plain |
+| Colour variety | How far each one's colour strays from the palette |
+| Crowd | From a few to a full screen |
+
+The four colours are the background and three fabric colours.
 
 ### Fluidity Studio
 
@@ -425,6 +469,7 @@ dahlia --starred -s -f        fullscreen slideshow of your starred images
 dahlia --pin a.jpg            star an image without opening it  (--unpin to unstar)
 dahlia --list-pinned          print your starred images
 dahlia --list-recent          print your most-viewed images
+dahlia --curated              your curated images, to add, edit or remove them
 dahlia --settings             open Settings
 dahlia --fluidity-settings    open Settings ▸ Fluidity
 dahlia scene.fluidity         add a Fluidity scene
@@ -519,7 +564,7 @@ bin/dahlia path/to/image.jpg
 |---|---|
 | `devkit.py doctor` | Check this machine has everything Dahlia needs |
 | `devkit.py run IMAGE` | Run Dahlia and restart it whenever you save a source file |
-| `devkit.py test` | 100 automated checks with real key presses, in an off-screen display |
+| `devkit.py test` | 107 automated checks with real key presses, in an off-screen display |
 | `devkit.py gallery` | Make `test-gallery/`: tricky test images (huge, tiny, rotated, broken…) |
 | `devkit.py formats` | One sample of every supported format (`--from PHOTO` to use your own) |
 | `devkit.py scenes [SCENE…]` | Render scenes off-screen: checks each loop is seamless and moves, saves frames (`--sheet FILE` makes a labelled contact sheet, `--cols N` tiles across) |

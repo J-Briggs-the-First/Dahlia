@@ -933,7 +933,7 @@ def _xwd_png(xwd, png, crop=None):
 
 
 def fluidity_in_shell(out_dir, model="midnight-water", fps=30, detail="standard", seconds=6,
-                      extra=None):
+                      extra=None, paused_model="molten-lava"):
     """Run a nested GNOME Shell off-screen with Fluidity on, in a throwaway
     home. Returns a dict: state, errors, cpu (percent of one core, with
     Fluidity on and off), and two frames a second apart (PNG paths)."""
@@ -982,6 +982,12 @@ python3 -c "import json,sys; p='{config}/settings.json'; d=json.load(open(p)); d
 sleep 2; a=$(cpu); sleep {seconds}; b=$(cpu)
 echo "off $a $b" >> "{home}/cpu.txt"
 xwd -root -silent > "{home}/c.xwd"
+# switched on while it can't move (Reduce Animation), with a scene the shell
+# hasn't drawn yet: it still shows the scene, standing still, not black
+gsettings set org.gnome.desktop.interface enable-animations false
+python3 -c "import json,sys; p='{config}/settings.json'; d=json.load(open(p)); d['fluidity_enabled']=True; d['fluidity_model']='{paused_model}'; json.dump(d,open(p,'w'))"
+sleep 3
+xwd -root -silent > "{home}/d.xwd"
 kill $pid
 """
     result = {}
@@ -996,7 +1002,7 @@ kill $pid
                 cpu[kind] = round((int(b) - int(a)) / hz / seconds * 100, 1)
         result["cpu"] = cpu
         frames = []
-        for name in ("a", "b", "c"):
+        for name in ("a", "b", "c", "d"):
             png = os.path.join(out_dir, f"{model}-{name}.png")
             _xwd_png(os.path.join(home, f"{name}.xwd"), png)
             frames.append(png)
@@ -1142,7 +1148,7 @@ def cmd_fluidity(args):
     out = os.path.join(ROOT, "fluidity-shots")
     r = fluidity_in_shell(out, model, fps, detail)
     from PIL import Image
-    a, b, c = (Image.open(f) for f in r["frames"])
+    a, b, c = (Image.open(f) for f in r["frames"][:3])
     moved = max(ImageStat.Stat(ImageChops.difference(a, b)).mean)
     say(f"extension: {r['state']}", r["state"] == "ACTIVE")
     say("no errors" if not r["errors"] else "\n   ".join(["log:"] + r["errors"][:12]),
@@ -1615,6 +1621,12 @@ def _check_fluidity(check, image):
     check("…stands still under a maximised window, and stops when switched off",
           cpu.get("covered", 999) < cpu.get("on", 0) * 0.3 and cpu.get("off", 999) < 5,
           str(cpu))
+    # below the top bar: a scene that starts paused (molten lava, bright) is
+    # shown standing still, not as a black desktop (the old fault: 0)
+    d = Image.open(r["frames"][3]).crop((0, 60, a.width, a.height))
+    bright = max(ImageStat.Stat(d).mean)
+    check("…and when it starts paused, it shows the scene standing still, not a black desktop",
+          bright > 8, f"brightness {bright:.1f}")
     shutil.rmtree(os.path.dirname(r["frames"][0]), ignore_errors=True)
 
 
@@ -1753,6 +1765,79 @@ def _check_recent_limit(check):
     kept = {p for p, _ in recent.top(50)}
     check("Settings ▸ How many to remember: Most viewed is trimmed, the most viewed are kept",
           len(recent) == 10 and kept == set(files[-10:]), f"{len(recent)} kept")
+    shutil.rmtree(tmp, ignore_errors=True)
+
+
+def _check_curated(check):
+    """The Curated menu holds the 12 most used curated images; the rest, and
+    the tools to add, edit and remove them, are in the Curated window."""
+    from PIL import Image
+    from dahlia import curated
+    from dahlia.settings import PinnedImages, RecentImages
+    tmp = tempfile.mkdtemp(prefix="dahlia-curated-")
+    folder = os.path.join(tmp, "Holiday")
+    os.makedirs(folder)
+    files = []
+    for i in range(16):
+        path = os.path.join(folder, f"photo{i:02d}.png")
+        Image.new("RGB", (160, 120), (i * 15, 90, 255 - i * 15)).save(path)
+        files.append(path)
+
+    # the ranking and the stored titles, in-process
+    pins = PinnedImages(os.path.join(tmp, "pins.json"))
+    recent = RecentImages(os.path.join(tmp, "recent.json"))
+    pins.add(files)
+    for i, path in enumerate(files[4:9]):          # viewed most: 4..8
+        for _ in range(10 - i):
+            recent.record(path)
+    pins.edit(files[15], "Our favourite", keep=True)
+    order = curated.ranked(pins, recent)
+    again = PinnedImages(os.path.join(tmp, "pins.json"))
+    check("Curated: images you keep come first, then the most viewed; titles and keeps are saved",
+          order[0] == files[15] and order[1:6] == files[4:9] and len(order) == 16
+          and again.title(files[15]) == "Our favourite" and again.keep(files[15])
+          and not again.keep(files[0]),
+          f"{[os.path.basename(p) for p in order[:6]]}")
+    at = pins.pinned_at(files[15])
+    pins.set(files[15], False)
+    pins.restore(files[15], at, "Our favourite", True)
+    check("…and Undo after Remove brings one back exactly as it was",
+          pins.title(files[15]) == "Our favourite" and pins.keep(files[15])
+          and pins.pinned_at(files[15]) == at)
+
+    # the real app: menu, window, live updates
+    with Headless(files[0]) as h:
+        h.cli("--pin", *files)
+        h.wait_for(lambda st: len(st.get("pins", [])) == 16, 10, "16 curated images")
+        for _ in range(2):                         # view the first five more than the rest
+            for _k in range(4):
+                h.key("Right")
+                time.sleep(0.2)
+            h.key("Home")
+            time.sleep(0.2)
+        st = h.wait_for(lambda st: len(st.get("curated_menu", [])) >= 12, 10, "the Curated menu")
+        menu = st["curated_menu"]
+        images = [m for m in menu if "  —  " in m]
+        shown = [m.split("  —  ")[0] for m in images]
+        check("the Curated menu lists only the 12 most used, then More… and Manage Curated…",
+              len(images) == 12 and any(m.startswith("_More…") and "4 more" in m for m in menu)
+              and "_Manage Curated…" in menu
+              and all(os.path.basename(f) in shown for f in files[:5]), str(menu))
+        h.cli("--curated")
+        st = h.wait_for(lambda st: st.get("curated_open")
+                        and [len(c) for c in st.get("curated_cards", [])] == [12, 4],
+                        10, "the Curated window")
+        check("Manage Curated… shows all of them: the 12 on the menu, and the other 4 under More",
+              set(st["curated_cards"][0]) == {f for f in files if any(
+                  os.path.basename(f) == n for n in shown)}, str(st["curated_cards"]))
+        h.cli("--unpin", files[0])
+        st = h.wait_for(lambda st: [len(c) for c in st.get("curated_cards", [])] == [12, 3],
+                        10, "the window to follow a removal")
+        check("…and follows changes as they happen (one removed: one moves up from More)",
+              files[0] not in sum(st["curated_cards"], []), str(st["curated_cards"]))
+        h.close_window("Curated")
+        st = h.wait_for(lambda st: not st.get("curated_open"), 5, "the window to close")
+        check("Esc closes the Curated window", not st["curated_open"])
     shutil.rmtree(tmp, ignore_errors=True)
 
 
@@ -2127,6 +2212,7 @@ def cmd_test(_args):
     _check_image_menu(check, files[0])
     _check_submenus(check, files[0])
     _check_recent_limit(check)
+    _check_curated(check)
     _check_fluidity(check, files[0])
     _check_studio(check)
     in_folder = loader.list_images(fmt_dir)

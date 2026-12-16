@@ -14,7 +14,7 @@ from gi.repository import Gdk, GdkPixbuf, Gio, GLib, GObject, Graphene, Gtk, Pan
 
 from . import APP_NAME  # noqa: E402
 from .canvas import WHEEL_STEP, ImageCanvas  # noqa: E402
-from . import jpegtools, trash  # noqa: E402
+from . import curated, jpegtools, trash  # noqa: E402
 from .dialogs import PropertiesWindow, RenameWindow  # noqa: E402
 from .grid import FolderGrid  # noqa: E402
 from .loader import ALL_EXTENSIONS, MIME_TYPES, WRITABLE_FORMATS, ImageLoader, list_images  # noqa: E402
@@ -44,7 +44,8 @@ CONVERT_FORMATS = [("png", "PNG", "png"), ("jpeg", "JPEG", "jpg"), ("webp", "Web
 
 
 class DahliaWindow(Gtk.ApplicationWindow):
-    def __init__(self, app, menu_model, recent_menu, pinned_menu, settings, recent, pins):
+    def __init__(self, app, menu_model, recent_menu, pinned_menu, settings, recent, pins,
+                 curated_menu=None):
         super().__init__(application=app, title=APP_NAME)
         self.add_css_class("dahlia")
         self.settings = settings
@@ -52,6 +53,7 @@ class DahliaWindow(Gtk.ApplicationWindow):
         self.pins = pins
         self.recent_menu = recent_menu
         self.pinned_menu = pinned_menu
+        self.curated_menu = curated_menu if curated_menu is not None else Gio.Menu()
 
         self.loader = ImageLoader()
         self.files = []
@@ -81,7 +83,9 @@ class DahliaWindow(Gtk.ApplicationWindow):
         self._update_ui()
         self._refresh_recent_menu()
         self._refresh_pinned_menu()
+        self._refresh_curated_menu()
         recent.connect(self._refresh_recent_menu)
+        recent.connect(self._refresh_curated_menu)      # views change what's most used
         pins.connect(self._on_pins_changed)
         settings.connect(self._on_setting_changed)
         self.connect("close-request", self._on_close_request)
@@ -125,10 +129,22 @@ class DahliaWindow(Gtk.ApplicationWindow):
                                focusable=False, focus_on_click=False)
         self.star.add_css_class("flat")
         self.star.add_css_class("pin-star")
+        # where the image sits in the folder, and its size: quieter than the name
+        self.info_label = Gtk.Label(use_markup=True, valign=Gtk.Align.CENTER)
+        self.info_label.add_css_class("title-info")
         title_box = Gtk.Box(spacing=4, halign=Gtk.Align.CENTER)
         title_box.append(self.title_label)
         title_box.append(self.star)
+        title_box.append(self.info_label)
         header.set_title_widget(title_box)
+        # Fullscreen sits with the window's own buttons, where it belongs.
+        self.fullscreen_button = Gtk.Button(icon_name="view-fullscreen-symbolic",
+                                            action_name="win.fullscreen",
+                                            tooltip_text="Fullscreen (F11)",
+                                            focusable=False, focus_on_click=False)
+        self.fullscreen_button.add_css_class("flat")
+        self.fullscreen_button.add_css_class("titlebar-fullscreen")
+        header.pack_end(self.fullscreen_button)
         self._track_hover(header)
 
         self.overlay = Gtk.Overlay()
@@ -225,52 +241,58 @@ class DahliaWindow(Gtk.ApplicationWindow):
             b.add_css_class("flat")
             return b
 
-        def group(*widgets):
+        def cluster(*widgets):
             box = Gtk.Box(spacing=2)
-            box.add_css_class("group")
+            box.add_css_class("cluster")
             for w in widgets:
                 box.append(w)
             return box
 
-        self.info_label = Gtk.Label(xalign=0, ellipsize=Pango.EllipsizeMode.END)
-        self.info_label.add_css_class("info")
+        def dock(*clusters):
+            """One floating capsule; hairlines between its clusters."""
+            box = Gtk.Box(valign=Gtk.Align.CENTER)
+            box.add_css_class("dock")
+            for i, c in enumerate(clusters):
+                if i:
+                    sep = Gtk.Separator(orientation=Gtk.Orientation.VERTICAL)
+                    sep.add_css_class("dock-sep")
+                    box.append(sep)
+                box.append(c)
+            return box
+
         self.zoom_button = Gtk.Button(label="100%", action_name="win.zoom-toggle",
                                       tooltip_text="Toggle best fit / actual size",
                                       focusable=False, focus_on_click=False)
         self.zoom_button.add_css_class("flat")
         self.zoom_button.add_css_class("zoom-label")
         self.play_button = button("media-playback-start-symbolic", "win.slideshow", "Slideshow (F5)")
+        self.play_button.add_css_class("play")
 
-        center = Gtk.Box(spacing=14)
-        center.append(group(
-            button("go-previous-symbolic", "win.prev", "Previous (←)"),
-            button("go-next-symbolic", "win.next", "Next (→)"),
-        ))
-        center.append(group(
-            button("zoom-out-symbolic", "win.zoom-out", "Zoom out (−)"),
-            self.zoom_button,
-            button("zoom-in-symbolic", "win.zoom-in", "Zoom in (+)"),
-            button("zoom-fit-best-symbolic", "win.zoom-fit", "Best fit (F)"),
-        ))
-        center.append(group(
-            button("object-rotate-left-symbolic", "win.rotate-left", "Rotate left (Shift+R)"),
-            button("object-rotate-right-symbolic", "win.rotate-right", "Rotate right (R)"),
-        ))
-        center.append(group(self.play_button))
-
-        end = Gtk.Box(spacing=2)
-        end.append(button("view-grid-symbolic", "win.grid", "All images in the folder (G)"))
-        end.append(button("document-properties-symbolic", "win.image-properties", "Properties (Ctrl+I)"))
-        end.append(button("user-trash-symbolic", "win.trash", "Move to Trash (Delete)"))
-        self.fullscreen_button = button("view-fullscreen-symbolic", "win.fullscreen", "Fullscreen (F11)")
-        end.append(self.fullscreen_button)
+        center = dock(
+            cluster(
+                button("go-previous-symbolic", "win.prev", "Previous (←)"),
+                button("go-next-symbolic", "win.next", "Next (→)"),
+            ),
+            cluster(
+                button("zoom-out-symbolic", "win.zoom-out", "Zoom out (−)"),
+                self.zoom_button,
+                button("zoom-in-symbolic", "win.zoom-in", "Zoom in (+)"),
+                button("zoom-fit-best-symbolic", "win.zoom-fit", "Best fit (F)"),
+            ),
+            cluster(
+                button("object-rotate-left-symbolic", "win.rotate-left", "Rotate left (Shift+R)"),
+                button("object-rotate-right-symbolic", "win.rotate-right", "Rotate right (R)"),
+            ),
+            cluster(
+                button("view-grid-symbolic", "win.grid", "All images in the folder (G)"),
+                button("document-properties-symbolic", "win.image-properties", "Properties (Ctrl+I)"),
+            ),
+            cluster(self.play_button),
+        )
 
         bar = Gtk.CenterBox()
         bar.add_css_class("dahlia-bar")
-        self.info_label.set_size_request(260, -1)
-        bar.set_start_widget(self.info_label)
         bar.set_center_widget(center)
-        bar.set_end_widget(end)
 
         self._track_hover(bar)
         return bar
@@ -527,6 +549,7 @@ class DahliaWindow(Gtk.ApplicationWindow):
 
     def _on_close_request(self, *_):
         self.recent.disconnect(self._refresh_recent_menu)
+        self.recent.disconnect(self._refresh_curated_menu)
         self.pins.disconnect(self._on_pins_changed)
         self.settings.disconnect(self._on_setting_changed)
         for source in (self._hide_source, self._slideshow_source, self._toast_source,
@@ -576,6 +599,7 @@ class DahliaWindow(Gtk.ApplicationWindow):
 
     def _on_pins_changed(self):
         self._refresh_pinned_menu()
+        self._refresh_curated_menu()
         self._update_star()
         self._write_state()
 
@@ -612,6 +636,83 @@ class DahliaWindow(Gtk.ApplicationWindow):
         together.append("Slideshow of Starred", "app.starred-slideshow")
         menu.append_section(None, together)
 
+    # ====================================================== curated images
+
+    def _refresh_curated_menu(self):
+        """The Curated menu: your 12 most used starred images (and any you keep
+        there), then More… and Manage Curated…, which show all of them. Choosing
+        one steps through the curated images alone, never its folder."""
+        menu = self.curated_menu
+        menu.remove_all()
+        items = curated.ranked(self.pins, self.recent)
+        if not items:
+            empty = Gio.Menu()
+            empty.append("Nothing curated yet — press S or click ☆ to star an image",
+                         "win.recent-none")
+            menu.append_section(None, empty)
+            manage = Gio.Menu()
+            manage.append("_Manage Curated…", "win.manage-curated")
+            menu.append_section(None, manage)
+            return
+        section = Gio.Menu()
+        for path in items[:curated.MENU_LIMIT]:
+            title = self.pins.title(path)
+            item = Gio.MenuItem.new(title.replace("_", "__") if title else _menu_label(path), None)
+            item.set_action_and_target_value("win.open-curated", GLib.Variant.new_string(path))
+            section.append_item(item)
+        more = len(items) - curated.MENU_LIMIT
+        if more > 0:
+            section.append(f"_More…  ({more} more)", "win.manage-curated")
+        menu.append_section("Most used" if more > 0 else None, section)
+        together = Gio.Menu()
+        together.append("_View Curated", "win.show-curated")
+        together.append("Curated as a _Grid", "win.curated-grid")
+        together.append("Curated _Slideshow", "win.curated-slideshow")
+        menu.append_section(None, together)
+        manage = Gio.Menu()
+        manage.append("_Manage Curated…", "win.manage-curated")
+        menu.append_section(None, manage)
+
+    def open_curated(self, path=None, grid=False, slideshow=False):
+        """Show only the curated images, most used first, from PATH (or the first)."""
+        if not self.open_collection(curated.ranked(self.pins, self.recent), "Curated",
+                                    start=path):
+            return
+        if grid and not self.grid.get_visible():
+            self.toggle_grid()
+        elif not grid and self.grid.get_visible():
+            self.hide_grid()
+        if slideshow:
+            self.fullscreen()
+            GLib.idle_add(lambda: self.start_slideshow() and False)
+
+    def manage_curated(self):
+        """The Curated window: every curated image, to open, add, edit or remove."""
+        win = curated.CuratedWindow(self, self.pins, self.recent)
+        self.curated_window = win
+        win.connect("close-request", self._on_curated_closed)
+        win.connect("map", lambda *_: self._write_state())
+        win.present()
+        return win
+
+    def _on_curated_closed(self, win):
+        if getattr(self, "curated_window", None) is win:
+            self.curated_window = None
+        GLib.idle_add(lambda: self._write_state() and False)
+        return False
+
+    def _curated_menu_items(self):
+        """The Curated menu's entries, as their labels (for the tests)."""
+        labels = []
+        menu = self.curated_menu
+        for i in range(menu.get_n_items()):
+            section = menu.get_item_link(i, Gio.MENU_LINK_SECTION)
+            for j in range(section.get_n_items() if section else 0):
+                v = section.get_item_attribute_value(j, "label", GLib.VariantType.new("s"))
+                if v is not None:
+                    labels.append(v.get_string())
+        return labels
+
     # ======================================================= recent images
 
     def _refresh_recent_menu(self):
@@ -634,6 +735,14 @@ class DahliaWindow(Gtk.ApplicationWindow):
         tail.append("Clear Recent Images", "win.clear-recent")
         menu.append_section(None, tail)
 
+    def _on_open_curated(self, _action, param):
+        path = param.get_string()
+        if os.path.isfile(path):
+            self.open_curated(path)
+        else:
+            self.show_toast("That image has been moved or deleted", 2500)
+            self._refresh_curated_menu()
+
     def _on_open_recent(self, _action, param):
         path = param.get_string()
         if os.path.isfile(path):
@@ -642,6 +751,7 @@ class DahliaWindow(Gtk.ApplicationWindow):
             self.show_toast("That image has been moved or deleted", 2500)
             self._refresh_recent_menu()
             self._refresh_pinned_menu()
+            self._refresh_curated_menu()
 
     # =============================================================== actions
 
@@ -652,6 +762,10 @@ class DahliaWindow(Gtk.ApplicationWindow):
             "show-in-folder": self.on_show_in_folder, "open-with": self.on_open_with,
             "trash": self.on_trash, "undo": self.on_undo, "close": lambda: self.close(),
             "show-starred": lambda: self.open_collection(self.pins.list(), "Starred"),
+            "show-curated": self.open_curated,
+            "curated-grid": lambda: self.open_curated(grid=True),
+            "curated-slideshow": lambda: self.open_curated(slideshow=True),
+            "manage-curated": self.manage_curated,
             "grid": self.toggle_grid,
             "copy": self.on_copy, "copy-path": self.on_copy_path,
             "rotate-left": lambda: self.transform("ccw"),
@@ -682,6 +796,9 @@ class DahliaWindow(Gtk.ApplicationWindow):
         open_recent = Gio.SimpleAction.new("open-path", GLib.VariantType.new("s"))
         open_recent.connect("activate", self._on_open_recent)
         self.add_action(open_recent)
+        open_curated = Gio.SimpleAction.new("open-curated", GLib.VariantType.new("s"))
+        open_curated.connect("activate", self._on_open_curated)
+        self.add_action(open_curated)
         clear_recent = Gio.SimpleAction.new("clear-recent", None)
         clear_recent.connect("activate", lambda *_: self.recent.clear())
         self.add_action(clear_recent)
@@ -740,7 +857,9 @@ class DahliaWindow(Gtk.ApplicationWindow):
             pb = self.edited
             w, h = (pb.get_width(), pb.get_height()) if pb else (self.image.width, self.image.height)
             parts.append(f"{w} × {h}")
-        self.info_label.set_label("   ·   ".join(parts))
+        dot = '<span alpha="35%">  ·  </span>'
+        self.info_label.set_label(dot.join(GLib.markup_escape_text(p) for p in parts))
+        self.info_label.set_visible(bool(parts))
         self.zoom_button.set_label(f"{round(self.canvas.zoom * 100)}%" if self.canvas.has_image else "—")
 
     def _on_view_changed(self, *_):
@@ -783,8 +902,9 @@ class DahliaWindow(Gtk.ApplicationWindow):
             return
         self.go_to(files.index(target) if target else 0)
 
-    def open_collection(self, paths, name):
-        """Step through PATHS (from any folders) as one set, e.g. your starred images."""
+    def open_collection(self, paths, name, start=None):
+        """Step through PATHS (from any folders) as one set, e.g. your starred
+        images, from START (or the first)."""
         paths = [p for p in paths if os.path.isfile(p)]
         if not paths:
             self.show_toast(f"No {name.lower()} images yet", 2000)
@@ -792,7 +912,7 @@ class DahliaWindow(Gtk.ApplicationWindow):
         self._watch_folder(None)
         self.collection = name
         self.files = paths
-        self.go_to(0)
+        self.go_to(paths.index(start) if start in paths else 0)
         return True
 
     def open_or_focus(self, path):
@@ -1417,6 +1537,10 @@ class DahliaWindow(Gtk.ApplicationWindow):
             "settings_open": getattr(self.get_application(), "settings_window", None) is not None,
             "pinned": self.current_path is not None and self.current_path in self.pins,
             "pins": self.pins.list(),
+            "curated_menu": self._curated_menu_items(),
+            "curated_open": getattr(self, "curated_window", None) is not None,
+            "curated_cards": (self.curated_window.card_paths()
+                              if getattr(self, "curated_window", None) else []),
             "windows": len(getattr(self.get_application(), "windows", [])),
             "order": self.settings["order"],
             "edited": self.edited is not None,

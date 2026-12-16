@@ -25,6 +25,15 @@ window.dahlia headerbar .title {
   color: rgba(255, 255, 255, 0.72);
   font-weight: normal;
 }
+/* Position in the folder and size, after the name and star. */
+window.dahlia headerbar .title-info {
+  color: rgba(255, 255, 255, 0.45);
+  font-size: 0.9em;
+  font-feature-settings: "tnum";
+  margin-left: 8px;
+  padding-left: 12px;
+  border-left: 1px solid rgba(255, 255, 255, 0.14);
+}
 window.dahlia popovermenubar {
   background: transparent;
 }
@@ -39,40 +48,90 @@ window.dahlia popovermenubar > item:selected {
   background: rgba(255, 255, 255, 0.08);
 }
 
-/* The bottom bar fades in over the image and never pushes it around. */
+/* The bottom bar fades in over the image and never pushes it around: a soft
+   shade along the bottom edge, with the controls floating on it as docks. */
 .dahlia-bar {
-  background-image: linear-gradient(to top, rgba(0, 0, 0, 0.88) 0%, rgba(0, 0, 0, 0.6) 55%, rgba(0, 0, 0, 0) 100%);
-  padding: 34px 18px 14px 18px;
+  background-image: linear-gradient(to top, rgba(0, 0, 0, 0.62) 0%, rgba(0, 0, 0, 0.32) 45%, rgba(0, 0, 0, 0) 100%);
+  padding: 44px 20px 18px 20px;
 }
-.dahlia-bar .group {
-  background: rgba(30, 30, 32, 0.72);
+
+/* A dock: one capsule of smoked glass with a lit top edge. */
+.dahlia-bar .dock {
+  background-image: linear-gradient(to bottom, rgba(46, 46, 52, 0.86), rgba(22, 22, 26, 0.9));
+  border: 1px solid rgba(255, 255, 255, 0.09);
   border-radius: 999px;
-  padding: 3px;
+  padding: 4px;
+  box-shadow: inset 0 1px rgba(255, 255, 255, 0.07),
+              0 10px 28px rgba(0, 0, 0, 0.5),
+              0 2px 6px rgba(0, 0, 0, 0.35);
 }
+.dahlia-bar .cluster {
+  padding: 0 2px;
+}
+.dahlia-bar .dock-sep {
+  min-width: 1px;
+  margin: 9px 5px;
+  background: rgba(255, 255, 255, 0.1);
+}
+
 .dahlia-bar button {
-  color: #eee;
-  min-width: 34px;
-  min-height: 34px;
+  color: rgba(255, 255, 255, 0.78);
+  min-width: 36px;
+  min-height: 36px;
   padding: 0 6px;
   border-radius: 999px;
+  background: none;
+  box-shadow: none;
+  transition: background-color 160ms ease-out, color 160ms ease-out, box-shadow 160ms ease-out;
 }
 .dahlia-bar button:hover {
-  background: rgba(255, 255, 255, 0.12);
+  color: #fff;
+  background-color: rgba(255, 255, 255, 0.1);
 }
 .dahlia-bar button:active {
-  background: rgba(255, 255, 255, 0.2);
+  background-color: rgba(255, 255, 255, 0.18);
+  -gtk-icon-transform: scale(0.9);
 }
 .dahlia-bar button:disabled {
-  color: rgba(255, 255, 255, 0.25);
+  color: rgba(255, 255, 255, 0.22);
+  background: none;
 }
+
+/* Slideshow: the one filled button, in the accent colour. */
+.dahlia-bar button.play {
+  color: #17120a;
+  background-image: linear-gradient(to bottom, shade(@accent, 1.12), @accent);
+  box-shadow: inset 0 1px rgba(255, 255, 255, 0.35), 0 2px 10px alpha(@accent, 0.35);
+  min-width: 36px;
+  padding: 0;
+  margin-left: 2px;
+}
+.dahlia-bar button.play:hover {
+  color: #000;
+  background-image: linear-gradient(to bottom, shade(@accent, 1.22), shade(@accent, 1.06));
+  box-shadow: inset 0 1px rgba(255, 255, 255, 0.4), 0 3px 16px alpha(@accent, 0.5);
+}
+.dahlia-bar button.play:active {
+  background-image: linear-gradient(to bottom, @accent, shade(@accent, 0.9));
+}
+.dahlia-bar button.play:disabled {
+  color: rgba(255, 255, 255, 0.22);
+  background-image: none;
+  background-color: rgba(255, 255, 255, 0.05);
+  box-shadow: none;
+}
+
 .dahlia-bar .zoom-label {
-  min-width: 58px;
+  min-width: 60px;
+  font-size: 0.92em;
+  font-weight: 600;
   font-feature-settings: "tnum";
+  letter-spacing: 0.02em;
   color: @accent;
 }
-.dahlia-bar .info {
-  color: rgba(255, 255, 255, 0.62);
-  font-feature-settings: "tnum";
+.dahlia-bar .zoom-label:hover {
+  color: shade(@accent, 1.15);
+  background-color: alpha(@accent, 0.12);
 }
 
 .toast {
@@ -128,6 +187,20 @@ window.dahlia-settings .mouse-key {
   border-radius: 6px;
   border: 1px solid alpha(currentColor, 0.25);
   background: alpha(currentColor, 0.06);
+}
+
+/* Fullscreen, beside the window buttons: as quiet as they are */
+window.dahlia headerbar .titlebar-fullscreen {
+  color: rgba(255, 255, 255, 0.7);
+  min-width: 28px;
+  min-height: 28px;
+  padding: 0;
+  border-radius: 999px;
+  -gtk-icon-size: 14px;
+}
+window.dahlia headerbar .titlebar-fullscreen:hover {
+  color: #fff;
+  background-color: rgba(255, 255, 255, 0.1);
 }
 
 /* Pin as Important: a quiet outline star that turns gold */
@@ -188,4 +261,108 @@ window.dahlia-dialog .error {
 window.dahlia-settings .fluidity-preview {
   border-radius: 10px;
   margin-top: 8px;
+}
+
+/* Curated: every curated image as a card */
+window.curated .curated-heading {
+  font-size: 1.15em;
+  font-weight: 700;
+}
+window.curated .curated-count {
+  font-size: 0.8em;
+  font-weight: 700;
+  font-feature-settings: "tnum";
+  color: @accent;
+  background: alpha(@accent, 0.14);
+  border-radius: 999px;
+  padding: 1px 9px;
+}
+window.curated flowbox.curated-flow > flowboxchild.curated-card {
+  padding: 8px;
+  border-radius: 14px;
+  background: alpha(currentColor, 0.035);
+  border: 1px solid alpha(currentColor, 0.07);
+  transition: background-color 150ms ease-out, border-color 150ms ease-out,
+              box-shadow 150ms ease-out;
+}
+window.curated flowbox.curated-flow > flowboxchild.curated-card:hover {
+  background: alpha(currentColor, 0.075);
+  border-color: alpha(currentColor, 0.14);
+  box-shadow: 0 8px 22px rgba(0, 0, 0, 0.35);
+}
+window.curated flowbox.curated-flow > flowboxchild.curated-card:selected {
+  background: alpha(@accent, 0.14);
+  border-color: alpha(@accent, 0.55);
+  color: inherit;
+}
+window.curated .curated-thumb {
+  border-radius: 9px;
+  background: rgba(0, 0, 0, 0.35);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.4);
+}
+window.curated .curated-name {
+  font-weight: 600;
+}
+window.curated .curated-meta {
+  font-size: 0.85em;
+  color: alpha(currentColor, 0.55);
+  font-feature-settings: "tnum";
+}
+/* the card's ⋮ button: shown on hover, or while its menu is open */
+window.curated .curated-more {
+  margin: 6px;
+  min-width: 28px;
+  min-height: 28px;
+  padding: 0;
+  color: #fff;
+  background: rgba(0, 0, 0, 0.55);
+  border-radius: 999px;
+  opacity: 0;
+  transition: opacity 150ms ease-out;
+}
+window.curated .curated-more > button {
+  min-width: 28px;
+  min-height: 28px;
+  padding: 0;
+  color: #fff;
+  background: none;
+  border-radius: 999px;
+}
+window.curated flowboxchild:hover .curated-more,
+window.curated flowboxchild:selected .curated-more,
+window.curated .curated-more:checked,
+window.curated .curated-more > button:checked {
+  opacity: 1;
+}
+window.curated .curated-badge {
+  margin: 8px;
+  padding: 5px;
+  color: #17120a;
+  background: @accent;
+  border-radius: 999px;
+  -gtk-icon-size: 12px;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.45);
+}
+window.curated popover.menu button.destructive {
+  color: #f26b6b;
+}
+window.curated .curated-toast {
+  padding: 6px 6px 6px 18px;
+  border-radius: 999px;
+  color: #fff;
+  background: rgba(24, 24, 28, 0.96);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.5);
+}
+window.curated .curated-toast button {
+  color: @accent;
+  font-weight: 700;
+  border-radius: 999px;
+}
+window.curated .curated-empty-icon {
+  color: alpha(@accent, 0.75);
+}
+window.curated-edit .curated-edit-thumb {
+  border-radius: 8px;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.4);
 }
