@@ -360,31 +360,31 @@
     ]
   },
   "undies": {
-    "name": "Knickers",
-    "principle": "Eight cuts of knickers, each drawn from its half-width at every height (brief, bikini, high-waist, thong, string bikini, boyshorts, hipster and frills), in plain fabrics, dots, stripes, hearts and gingham, some with lace and a bow. They hang in three layers that cast shadows on each other; neighbouring rows drift opposite ways by whole cells per loop, and each piece sways, spins, ripples, turns over, folds in half or rolls up, every rhythm a whole number of beats per loop.",
+    "name": "Lace lingerie",
+    "principle": "Sixteen styles of lingerie (lace thongs, strappy and cage-back thongs, a laced deep-V thong, G-strings strung with pearls, satin string bikinis with bows or O-rings, laced and frilled cheeky briefs, satin briefs with a lace V, dotted tulle, lace boyshorts, high-waisted lace briefs with suspenders, satin French knickers and sheer mesh tangas), all cut to the same hip width but each a little different, fall slowly like snowflakes on to a heap. Lace is a sheer hexagonal net carrying flowers, roses and leaves outlined in raised cord, with scalloped edges; satin has a moving sheen. Each piece falls along a column slanted by the wind, swinging like a falling leaf, tilting into each swing and rippling, sometimes turning right over; it slows as it reaches the heap, settles flat, and later sinks in. Each piece lives one loop, offset in time, and every rhythm is a whole number of beats per loop.",
     "params": [
       {
-        "id": "drift",
-        "label": "Drift",
-        "min": 0,
-        "max": 2,
-        "default": 1,
-        "step": 1
-      },
-      {
-        "id": "tumble",
-        "label": "Tumble",
-        "min": 0,
+        "id": "wind",
+        "label": "Wind (slant)",
+        "min": -1,
         "max": 1,
-        "default": 0.5,
+        "default": 0.35,
         "step": 0.05
       },
       {
-        "id": "fold",
-        "label": "Folding",
+        "id": "sway",
+        "label": "Sway",
+        "min": 0,
+        "max": 1.5,
+        "default": 0.9,
+        "step": 0.05
+      },
+      {
+        "id": "tumble",
+        "label": "Turning over",
         "min": 0,
         "max": 1,
-        "default": 0.6,
+        "default": 0.45,
         "step": 0.05
       },
       {
@@ -396,19 +396,19 @@
         "step": 0.05
       },
       {
-        "id": "frills",
-        "label": "Frills",
+        "id": "sheer",
+        "label": "Sheerness",
         "min": 0,
         "max": 1,
         "default": 0.5,
         "step": 0.05
       },
       {
-        "id": "patterns",
-        "label": "Patterns",
+        "id": "heap",
+        "label": "Heap",
         "min": 0,
         "max": 1,
-        "default": 0.7,
+        "default": 0.6,
         "step": 0.05
       },
       {
@@ -416,7 +416,7 @@
         "label": "Colour variety",
         "min": 0,
         "max": 1,
-        "default": 0.5,
+        "default": 0.12,
         "step": 0.05
       },
       {
@@ -424,7 +424,7 @@
         "label": "Crowd",
         "min": 0,
         "max": 1,
-        "default": 0.85,
+        "default": 0.8,
         "step": 0.05
       }
     ]

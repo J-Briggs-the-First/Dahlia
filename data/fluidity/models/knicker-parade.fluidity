@@ -1,16 +1,16 @@
 {
   "fluidity": 1,
   "name": "Knicker Parade",
-  "description": "A screenful of knickers of every kind, folding, furling and drifting past each other.",
+  "description": "Black and pink lace lingerie falling slowly, like snowflakes, on to a heap.",
   "preset": "undies",
   "loop": 40,
   "scale": 1.0,
   "intensity": 1.0,
   "seed": 0,
   "colors": [
-    "#fbe4ec",
-    "#ff4f9a",
-    "#4fd1c5",
-    "#ffcf4a"
+    "#f5e3df",
+    "#151116",
+    "#f19cb9",
+    "#d23a76"
   ]
 }
