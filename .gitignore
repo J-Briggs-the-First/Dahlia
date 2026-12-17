@@ -1,6 +1,7 @@
 test-gallery/
 *.png
 !data/**/*.png
+!mobile/**/*.png
 __pycache__/
 test-formats/
 fluidity-shots/

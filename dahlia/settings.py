@@ -102,6 +102,14 @@ class Settings:
         "order": "name",             # name | newest | oldest
         "recent_limit": 50,          # how many viewed images Most viewed remembers
         "info_overlay": False,       # I: camera settings, size and file over the picture
+        "app_icon": "white-gold",    # the icon's colours (dahlia/icons.py)
+        "shortcuts": {},             # keys you changed: {action: [keys]} (dahlia/shortcuts.py)
+        # the Explorer (E), the panel on the left: as you left it
+        "explorer_open": False,
+        "explorer_width": 320,
+        "explorer_view": "list",              # list | tiles
+        "explorer_places": True,              # the Places section is open
+        "explorer_hidden": False,             # show hidden files and folders
         # Fluidity (drawn by the top-bar extension, which reads this file too)
         "fluidity_enabled": False,
         "fluidity_model": "midnight-water",   # a model's file name, or "wallpaper"
@@ -113,10 +121,13 @@ class Settings:
         "fluidity_revision": 0,               # bumped by the Studio: reload the scene
     }
     CHOICES = {"order": ("name", "newest", "oldest"), "recent_limit": (10, 25, 50, 100, 200),
+               "explorer_view": ("list", "tiles"),
+               "app_icon": ("white-gold", "white-copper", "purple-gold", "gold-plum", "black-amber"),
                "fluidity_motion": ("swirl", "ripple", "sway"),
                "fluidity_speed": (0.5, 0.75, 1.0, 1.5, 2.0),
                "fluidity_fps": (15, 24, 30, 60), "fluidity_detail": ("standard", "light")}
-    LIMITS = {"hide_after_seconds": (1, 10), "slideshow_seconds": (1, 60)}
+    LIMITS = {"hide_after_seconds": (1, 10), "slideshow_seconds": (1, 60),
+              "explorer_width": (240, 600)}
 
     def __init__(self, path=None):
         self.path = path or os.path.join(CONFIG_DIR, "settings.json")

@@ -50,6 +50,13 @@ sudo apt install ffmpeg python3-pil ghostscript poppler-utils
 CorelDRAW, Visio, Publisher and EMF files are drawn by LibreOffice. Ubuntu's desktop includes
 it; if yours doesn't, add `sudo apt install libreoffice-draw`.
 
+### On your phone
+
+Dahlia also runs on Android and iPhone. It shows your albums and starred pictures, with a
+swipe-through viewer, pinch-zoom, info, slideshows, share and delete. It's in `mobile/`; see
+[mobile/README.md](mobile/README.md) to build it and put it on your phone. Android builds on this
+computer; an iPhone build needs a Mac.
+
 ---
 
 ## Using Dahlia
@@ -69,6 +76,7 @@ stop, and they fade out with the cursor. They also come up briefly when you chan
 | Fullscreen | **Double-click** the picture, or **F11**. **Esc** leaves. |
 | Close the window | **Esc** (when you're not in fullscreen or a slideshow), or **Ctrl+W** |
 | Rename, convert, copy… | **Right-click** the picture |
+| Find pictures in other folders | **E** (or **F9**): the Explorer |
 | See the whole folder | **G** |
 | Camera settings over the picture | **I** |
 | Star an image | **S**, or click the ☆ next to the file name |
@@ -76,7 +84,7 @@ stop, and they fade out with the cursor. They also come up briefly when you chan
 | Rotate / flip | **R** and **Shift+R** / **H** and **V**, then **Ctrl+S** to save |
 | Move to Trash, and undo | **Delete**, then **Ctrl+Z** |
 | Settings | **Ctrl+,** |
-| Every shortcut | **F1** |
+| Every shortcut, and changing them | **F1** |
 
 ### Star your favourites
 
@@ -111,6 +119,37 @@ from image to image, never gets in the way of dragging or zooming, steps aside f
 grid, and stays on until you press **I** again (even after a restart). Also **View ▸ Info
 Overlay**.
 
+### The Explorer
+
+Press **E** (or **F9**, **View ▸ Explorer**, the ◧ button in the control bar, or the small tab
+on the left edge of the picture) and the Explorer slides out from the left. The picture moves
+over to make room.
+
+![The Explorer beside a picture](screens/20.jpg)
+
+- **Places** at the top: Starred, Home, Pictures, Desktop, Downloads, your Files bookmarks and
+  any drives plugged in. Click **PLACES** to fold them away.
+- **Back**, **forward** and **up**, with the path as breadcrumbs. Click any part of the path to
+  go there.
+- **The folder**: its folders first, each with how many pictures it holds, then its pictures,
+  with thumbnails, size in pixels and file size. Other files are left out. Switch between a
+  **list** and **tiles** at the top. In tiles, a folder shows its first picture as a cover.
+- **One click** on a folder goes into it. One click on a picture shows it. The highlighted
+  row is always the picture on screen, so when you step through with ← → the highlight
+  follows.
+- **Keyboard**: **↑ ↓** move through the folder and show each picture as you go. **Enter**
+  opens a folder. **Backspace** (or **Alt+↑**) goes up, landing on the folder you came from.
+  **Alt+← / →** go back and forward. Start typing to filter the folder by name. **Esc** clears
+  the filter, then closes the Explorer.
+- **At the bottom**: how many pictures and folders, the order (name, newest first or oldest
+  first, which ← → follow too), and ▶ to step through this folder's pictures in the viewer.
+- **⋮** shows hidden files, opens the folder in Files or copies its path. Right-click a row to
+  show it, open it in Files or copy its path.
+- **Drag the right edge** to make it wider (240 to 600 pixels): tiles go up to four to a row.
+
+Whether it's open, its width, list or tiles, and whether Places is open are all remembered.
+Click the picture to give the arrow keys back to the viewer.
+
 ### See the whole folder
 
 Press **G** for a grid of every image in the folder, with the current one highlighted. Use the
@@ -140,13 +179,57 @@ Dahlia normally uses one window. To give every image you open its own window, tu
 second window on the current image, which is handy for comparing. If an image is already open
 in a window, opening it again brings that window to the front.
 
+### The menus
+
+The menu bar sits in the strip along the top and fades with the controls. Press **F10** or
+**Alt** to bring it back from the keyboard.
+
+| Menu | What's in it |
+|---|---|
+| File | New Window, Open, Open Starred ▸, Open Recent ▸ · Save, Export As, Convert To ▸ · Print · Open With, Show in Files, Rename, Properties · Move to Trash · Close, Quit |
+| Edit | Undo Move to Trash · Copy Image, Copy Path · Settings, Keyboard Shortcuts |
+| View | Zoom In / Out, Best Fit, Actual Size · Explorer, All Images, Info Overlay · Sort Images ▸ (by name, newest or oldest first) · Slideshow, Fullscreen |
+| Go | Previous, Next, First, Last · Starred Images, Starred Slideshow |
+| Image | Star · Rotate, Flip · Set as Wallpaper, Animate on the Desktop, Make a Fluidity Scene · Image Properties |
+| Curated | Your most used starred images, and the Curated window |
+| Help | Keyboard Shortcuts · Fluidity Studio · About |
+
+Every item shows its key, and if you change a key the menus show the new one straight away.
+Each item has its own underlined letter, so **Alt+F**, then **V** opens Convert To.
+
 ### The right-click menu
 
-Right-click the picture (or press the **Menu** key or **Shift+F10**) for: Open With, Show in
-Folder, Copy Image, Copy Path, **Rename** (**F2**), **Convert To** (saves a PNG, JPEG, WebP, TIFF
-or BMP copy next to the original, then offers to open it), star, rotate, Set as Wallpaper, Move
-to Trash and Properties. Convert To works from any format Dahlia opens, so it's a quick way to
-turn a PSD, HEIC or RAW file into a JPEG.
+Right-click the picture (or press the **Menu** key or **Shift+F10**). A row of buttons along the
+top copies, rotates and stars the picture. Below it are:
+
+- Open With, Show in Files, and **Show in Explorer** (the Explorer opens on that picture)
+- Copy Path, **Rename** (**F2**) and **Convert To**. Convert To saves a PNG, JPEG, WebP, TIFF or
+  BMP copy next to the original, then offers to open it. It works from any format Dahlia opens,
+  so it's a quick way to turn a PSD, HEIC or RAW file into a JPEG.
+- Flip
+- Set as Wallpaper, Animate on the Desktop and Make a Fluidity Scene
+- Move to Trash
+- Properties
+
+### Your own keyboard shortcuts
+
+**Settings ▸ Keyboard Shortcuts** (**F1**) lists every command with its keys.
+
+- **Change a key**: click it, then press the new one.
+- **Add another key**: click **+**.
+- **Remove a key**: click its **×**.
+- **Undo your changes**: **↺** puts one command's keys back. **Reset All** puts every command's
+  keys back.
+- **Find a command**: type in the search box, by name or by key.
+
+If the key you press already belongs to another command, Dahlia tells you which one. Nothing
+changes until you click **Use It Here** (or press **Enter**). Esc cancels.
+
+Keys with **Ctrl** or **Alt** work anywhere in the window. Plain keys (**E**, **R**, **Space**…)
+work while you're looking at a picture, so typing in a box never sets them off. The keypad
+follows the main keys. A few keys always do the same thing, and the page lists them under
+*Keys that stay the same*: Esc, F10, and the Explorer's own keys. Only the commands you change are
+saved, in `settings.json`, so new commands in later versions still get their own keys.
 
 ### Image properties
 
@@ -179,10 +262,19 @@ The copy button at the top left copies all of it as text.
 | Viewing | How quickly the controls hide · the order ← → go in (name, newest, oldest) · loop back to the first image · slideshow speed |
 | Windows & Files | One window or many · ask before moving to the Trash |
 | Pinned & Recent | Your starred images · remember recently viewed images, how many (10 to 200), or clear them |
-| Desktop | Show the top-bar icon · make Dahlia your default image viewer |
+| Desktop | Show the top-bar icon · make Dahlia your default image viewer · the app icon's colours |
 | Fluidity | Animate the desktop · the scene, with a live preview · speed · frame rate · detail · pause on battery · add your own scenes |
 | About | Version, what Dahlia is built with, which extra-format tools this computer has, where Dahlia keeps its files, and links (also **Help ▸ About**) |
-| Keyboard Shortcuts | Every key and mouse action |
+| Keyboard Shortcuts | Every command's keys: change them, add more, or put them back |
+
+### The app icon
+
+Dahlia's icon is a white dahlia with a gold centre, which stands out on a dark desktop. To change
+it, open **Settings ▸ Desktop ▸ App icon** and click one of the five colourings: white with a gold
+centre, white with a copper centre, purple with a gold centre, gold with a plum centre, or the
+original black with an amber centre. The menus, the dash and the window list change straight away.
+The icon is written into your own icon theme (`~/.local/share/icons`), so nothing outside your
+home folder changes, and reinstalling keeps your choice.
 
 ---
 
@@ -348,25 +440,39 @@ takes its colours.
 
 ![Knicker Parade](screens/19.jpg)
 
-Something playful: a whole screen of knickers, of every kind. There are briefs, bikinis,
-high-waists, thongs, string bikinis, boyshorts, hipsters and frilly ones. They come in plain
-fabrics, polka dots, stripes, hearts, gingham and pinstripes, some with lace edges, a contrasting
-waistband and a bow. They hang in three layers, the nearest biggest, and cast soft shadows on the
-ones behind. Neighbouring rows drift opposite ways, so the pieces pass each other. On the way,
-each one sways and sometimes spins, its fabric ripples and catches the light, and now and then it
-turns over to show its back, folds in half and opens out again, or rolls up from the bottom and
-unrolls.
+Black and pink lace lingerie falling slowly, like snowflakes, on to a heap. There are sixteen
+styles:
+
+- **Thongs:** lace thongs, strappy thongs with three thin straps at each hip, thongs with a
+  cage of straps across the back, and thongs with a deep lace V laced up the front.
+- **Next to nothing:** G-strings, some strung with pearls, and satin string bikinis tied with
+  bows or held by gold O-rings.
+- **Briefs:** cheeky lace briefs laced up the back, cheeky briefs with rows of frills behind,
+  satin briefs with a lace V in front, and sheer tulle briefs flocked with dots.
+- **Fuller cuts:** lace boyshorts, high-waisted lace briefs (some with suspenders and gold
+  clips), satin French knickers with a lace hem, and sheer mesh tangas bound in a contrasting
+  trim.
+
+Every piece keeps the same hip width, so they're all the same size and in proportion, but no two
+are quite alike: the rise, the leg and the gusset vary a little. The lace is a sheer net carrying
+flowers, roses and sprays of leaves outlined in raised cord, at a scale that varies piece to piece,
+with scalloped edges. Satin has a sheen that moves as it turns.
+
+Each piece drifts down on a slight slant, swinging from side to side like a falling leaf, tilting
+into each swing and rippling, and now and then turning right over to show its back. As it reaches
+the heap it slows, settles flat and lies there, and later sinks in. A smaller, hazier layer falls
+behind the heap.
 
 | Setting | What it changes |
 |---|---|
-| Drift | Still, drifting, or drifting twice as fast |
-| Tumble | How much they sway, and how many spin round |
-| Folding | How many turn over or fold in half |
-| Flutter | How much the fabric ripples, and how many roll up |
-| Frills | How many have lace edges and bows |
-| Patterns | How many are patterned rather than plain |
-| Colour variety | How far each one's colour strays from the palette |
-| Crowd | From a few to a full screen |
+| Wind (slant) | How far they slant as they fall, and which way |
+| Sway | How far they swing from side to side, and tilt |
+| Turning over | How many turn right over as they fall |
+| Flutter | How much they turn and ripple |
+| Sheerness | How see-through the lace and mesh are |
+| Heap | How high the heap is |
+| Colour variety | How far the colours stray from the three fabric colours |
+| Crowd | How many fall at once |
 
 The four colours are the background and three fabric colours.
 
@@ -516,6 +622,7 @@ If Dahlia is already running, the command goes to it.
 | The top-bar extension | `~/.local/share/gnome-shell/extensions/dahlia@j-briggs-the-first.github.io/` |
 | CorelDRAW, Visio, EMF… already drawn once | `~/.cache/dahlia/` (safe to delete) |
 | Your Fluidity scenes | `~/.local/share/dahlia/fluidity/` |
+| The app icon, in the colours you chose | `~/.local/share/icons/hicolor/` |
 
 ---
 
@@ -575,7 +682,7 @@ bin/dahlia path/to/image.jpg
 |---|---|
 | `devkit.py doctor` | Check this machine has everything Dahlia needs |
 | `devkit.py run IMAGE` | Run Dahlia and restart it whenever you save a source file |
-| `devkit.py test` | 111 automated checks with real key presses, in an off-screen display |
+| `devkit.py test` | 133 automated checks with real key presses, in an off-screen display |
 | `devkit.py gallery` | Make `test-gallery/`: tricky test images (huge, tiny, rotated, broken…) |
 | `devkit.py formats` | One sample of every supported format (`--from PHOTO` to use your own) |
 | `devkit.py scenes [SCENE…]` | Render scenes off-screen: checks each loop is seamless and moves, saves frames (`--sheet FILE` makes a labelled contact sheet, `--cols N` tiles across) |
@@ -598,16 +705,23 @@ tools/devkit.py rebrand --name "New Name" --icon logo.svg --id io.github.you.New
 ```
 
 `--color` takes a name (pink, rose, blue, teal, gold…) or a hex code such as `"#ff8fc8"`.
-`--id` is optional. The old icon is kept in `data/backups/`.
+`--id` is optional. The old icon is kept in `data/backups/`. To change only the dahlia's
+colours, use **Settings ▸ Desktop ▸ App icon** instead (the colourings are in `dahlia/icons.py`).
 
 ### Project layout
 
 ```
 bin/dahlia              launcher
-dahlia/app.py           application, windows, menus, command line
+dahlia/app.py           application, windows, command line
+dahlia/menus.py         the menu bar and the right-click menu
+dahlia/shortcuts.py     every keyboard shortcut, and the ones you changed
 dahlia/window.py        the viewer window: bars, navigation, stars, file actions
 dahlia/canvas.py        GPU image canvas: zoom, pan, animation
 dahlia/grid.py          the folder grid (G)
+dahlia/explorer.py      the Explorer (E): the folder panel on the left
+dahlia/info.py          the info overlay (I)
+dahlia/curated.py       the Curated window and menu ranking
+dahlia/icons.py         the app icon's colours
 dahlia/loader.py        folder scanning and background decoding
 dahlia/decoders.py      RAW, Illustrator/PDF/EPS and the other extra formats
 dahlia/psd.py           Photoshop PSD / PSB reader
@@ -627,5 +741,6 @@ data/                   icons and the desktop entry
 data/fluidity/          Fluidity's shaders (GLSL), built-in scenes (.fluidity) and presets.json
                         (each motion's physics settings and principle)
 screens/                README screenshots
+mobile/                 Dahlia for Android and iOS (Flutter): see mobile/README.md
 tools/                  developer tools (format_writers.py makes test files)
 ```

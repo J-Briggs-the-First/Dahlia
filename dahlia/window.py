@@ -16,45 +16,29 @@ from . import APP_NAME  # noqa: E402
 from .canvas import WHEEL_STEP, ImageCanvas  # noqa: E402
 from . import curated, jpegtools, trash  # noqa: E402
 from .dialogs import PropertiesWindow, RenameWindow  # noqa: E402
+from .explorer import Explorer  # noqa: E402
 from .grid import FolderGrid  # noqa: E402
 from .info import InfoPanel, image_info  # noqa: E402
+from . import menus, shortcuts  # noqa: E402
+from .menus import CONVERT_FORMATS  # noqa: E402
 from .loader import ALL_EXTENSIONS, MIME_TYPES, WRITABLE_FORMATS, ImageLoader, list_images  # noqa: E402
 
 
-# Plain keys handled directly (so nothing in the window can steal them).
-KEYMAP = {
-    "Right": "next", "KP_Right": "next", "Page_Down": "next", "KP_Page_Down": "next",
-    "space": "next",
-    "Left": "prev", "KP_Left": "prev", "Page_Up": "prev", "KP_Page_Up": "prev",
-    "BackSpace": "prev",
-    "Home": "first", "KP_Home": "first", "End": "last", "KP_End": "last",
-    "plus": "zoom-in", "equal": "zoom-in", "KP_Add": "zoom-in",
-    "minus": "zoom-out", "underscore": "zoom-out", "KP_Subtract": "zoom-out",
-    "f": "zoom-fit", "0": "zoom-fit", "KP_0": "zoom-fit",
-    "1": "zoom-100", "KP_1": "zoom-100",
-    "F11": "fullscreen", "F5": "slideshow",
-    "r": "rotate-right", "R": "rotate-left", "h": "flip-h", "v": "flip-v",
-    "Delete": "trash", "KP_Delete": "trash",
-    "F1": "app.shortcuts", "question": "app.shortcuts",
-    "s": "pin", "g": "grid", "F2": "rename", "Menu": "context-menu", "i": "info",
-}
-
-# Convert To: (GdkPixbuf writer, menu label, extension for the copy)
-CONVERT_FORMATS = [("png", "PNG", "png"), ("jpeg", "JPEG", "jpg"), ("webp", "WebP", "webp"),
-                   ("tiff", "TIFF", "tiff"), ("bmp", "BMP", "bmp")]
-
-
 class DahliaWindow(Gtk.ApplicationWindow):
-    def __init__(self, app, menu_model, recent_menu, pinned_menu, settings, recent, pins,
-                 curated_menu=None):
+    def __init__(self, app, settings, recent, pins):
         super().__init__(application=app, title=APP_NAME)
         self.add_css_class("dahlia")
         self.settings = settings
         self.recent = recent
         self.pins = pins
-        self.recent_menu = recent_menu
-        self.pinned_menu = pinned_menu
-        self.curated_menu = curated_menu if curated_menu is not None else Gio.Menu()
+        self.shortcuts = app.shortcuts
+        # submenus filled in as things change (the menu bar is rebuilt
+        # around them when a shortcut changes)
+        self.recent_menu = Gio.Menu()
+        self.pinned_menu = Gio.Menu()
+        self.curated_menu = Gio.Menu()
+        self.convert_menu = Gio.Menu()
+        self._tips = []            # (widget, text, action): tooltips that name a key
 
         self.loader = ImageLoader()
         self.files = []
@@ -76,7 +60,7 @@ class DahliaWindow(Gtk.ApplicationWindow):
         self._state_file = os.environ.get("DAHLIA_STATE_FILE")
 
         self._size_to_screen()
-        self._build_ui(menu_model)
+        self._build_ui()
         self._install_actions()
         self._undo_trash = None
         self._enable("undo", False)          # until something is moved to the Trash
@@ -89,12 +73,15 @@ class DahliaWindow(Gtk.ApplicationWindow):
         recent.connect(self._refresh_curated_menu)      # views change what's most used
         pins.connect(self._on_pins_changed)
         settings.connect(self._on_setting_changed)
+        self.shortcuts.connect(self._on_shortcuts_changed)
         self.connect("close-request", self._on_close_request)
 
         # Starts maximised; the maximise / restore button works as usual.
         self.connect("notify::fullscreened", self._on_fullscreen_changed)
         self.connect("notify::maximized", lambda *_: self._write_state())
         self.connect("notify::is-active", lambda *_: self.is_active() and self._publish_open())
+        if settings["explorer_open"]:
+            self.set_explorer(True)       # as you left it
         self.maximize()
 
     # ================================================================ layout
@@ -110,7 +97,7 @@ class DahliaWindow(Gtk.ApplicationWindow):
         else:
             self.set_default_size(1280, 800)
 
-    def _build_ui(self, menu_model):
+    def _build_ui(self):
         # The real title bar is an empty, zero-height box (see style.css), so the
         # image runs edge to edge while the window keeps its resize edges.
         # The menu strip (menus, file name, window buttons) floats over the top
@@ -120,13 +107,12 @@ class DahliaWindow(Gtk.ApplicationWindow):
         self.set_titlebar(notitle)
         header = Gtk.HeaderBar()
         header.set_decoration_layout(":minimize,maximize,close")
-        self.menubar = Gtk.PopoverMenuBar.new_from_model(menu_model)
+        self.menubar = Gtk.PopoverMenuBar.new_from_model(self._menubar_model())
         header.pack_start(self.menubar)
         self.title_label = Gtk.Label(ellipsize=Pango.EllipsizeMode.MIDDLE, max_width_chars=60)
         self.title_label.add_css_class("title")
         # the star: a quiet outline until the image is pinned as Important
         self.star = Gtk.Button(icon_name="non-starred-symbolic", action_name="win.pin",
-                               tooltip_text="Pin as Important (S)",
                                focusable=False, focus_on_click=False)
         self.star.add_css_class("flat")
         self.star.add_css_class("pin-star")
@@ -141,8 +127,8 @@ class DahliaWindow(Gtk.ApplicationWindow):
         # Fullscreen sits with the window's own buttons, where it belongs.
         self.fullscreen_button = Gtk.Button(icon_name="view-fullscreen-symbolic",
                                             action_name="win.fullscreen",
-                                            tooltip_text="Fullscreen (F11)",
                                             focusable=False, focus_on_click=False)
+        self._tip(self.fullscreen_button, "Fullscreen", "win.fullscreen")
         self.fullscreen_button.add_css_class("flat")
         self.fullscreen_button.add_css_class("titlebar-fullscreen")
         header.pack_end(self.fullscreen_button)
@@ -204,7 +190,32 @@ class DahliaWindow(Gtk.ApplicationWindow):
         )
         self.toast.set_child(toast_box)
         self.overlay.add_overlay(self.toast)
-        self.set_child(self.overlay)
+
+        # The Explorer (E) slides out from the left and the picture makes room.
+        # While it's closed, a small tab on the left edge comes and goes with
+        # the bars, to pull it out with the mouse.
+        self.pull_tab = Gtk.Revealer(
+            transition_type=Gtk.RevealerTransitionType.CROSSFADE, transition_duration=220,
+            halign=Gtk.Align.START, valign=Gtk.Align.CENTER)
+        tab = Gtk.Button(icon_name="pan-end-symbolic", action_name="win.explorer",
+                         focusable=False, focus_on_click=False)
+        self._tip(tab, "Explorer", "win.explorer")
+        tab.add_css_class("explorer-pull")
+        self.pull_tab.set_child(tab)
+        self._track_hover(self.pull_tab)
+        self.overlay.add_overlay(self.pull_tab)
+        self.explorer = Explorer(self.settings, self.pins)
+        self.explorer.connect("image-activated", lambda _e, p: self.open_from_explorer(p))
+        self.explorer.connect("view-folder", lambda _e, p: self.open_path(p))
+        self.explorer.connect("show-starred", lambda *_: self.activate_action("win.show-starred"))
+        self.explorer.connect("close", lambda *_: self.set_explorer(False))
+        self.explorer.connect("notify::child-revealed", lambda *_: self._write_state())
+        self.explorer.connect("changed", lambda *_: self._write_state())
+        self.overlay.set_hexpand(True)
+        body = Gtk.Box()
+        body.append(self.explorer)
+        body.append(self.overlay)
+        self.set_child(body)
 
         # Pointer activity reveals the bar and cursor; stillness hides both.
         motion = Gtk.EventControllerMotion()
@@ -241,9 +252,10 @@ class DahliaWindow(Gtk.ApplicationWindow):
 
     def _build_bar(self):
         def button(icon, action, tip):
-            b = Gtk.Button(icon_name=icon, action_name=action, tooltip_text=tip,
+            b = Gtk.Button(icon_name=icon, action_name=action,
                            focusable=False, focus_on_click=False)
             b.add_css_class("flat")
+            self._tip(b, tip, action)
             return b
 
         def cluster(*widgets):
@@ -270,27 +282,28 @@ class DahliaWindow(Gtk.ApplicationWindow):
                                       focusable=False, focus_on_click=False)
         self.zoom_button.add_css_class("flat")
         self.zoom_button.add_css_class("zoom-label")
-        self.play_button = button("media-playback-start-symbolic", "win.slideshow", "Slideshow (F5)")
+        self.play_button = button("media-playback-start-symbolic", "win.slideshow", "Slideshow")
         self.play_button.add_css_class("play")
 
         center = dock(
             cluster(
-                button("go-previous-symbolic", "win.prev", "Previous (←)"),
-                button("go-next-symbolic", "win.next", "Next (→)"),
+                button("go-previous-symbolic", "win.prev", "Previous"),
+                button("go-next-symbolic", "win.next", "Next"),
             ),
             cluster(
-                button("zoom-out-symbolic", "win.zoom-out", "Zoom out (−)"),
+                button("zoom-out-symbolic", "win.zoom-out", "Zoom out"),
                 self.zoom_button,
-                button("zoom-in-symbolic", "win.zoom-in", "Zoom in (+)"),
-                button("zoom-fit-best-symbolic", "win.zoom-fit", "Best fit (F)"),
+                button("zoom-in-symbolic", "win.zoom-in", "Zoom in"),
+                button("zoom-fit-best-symbolic", "win.zoom-fit", "Best fit"),
             ),
             cluster(
-                button("object-rotate-left-symbolic", "win.rotate-left", "Rotate left (Shift+R)"),
-                button("object-rotate-right-symbolic", "win.rotate-right", "Rotate right (R)"),
+                button("object-rotate-left-symbolic", "win.rotate-left", "Rotate left"),
+                button("object-rotate-right-symbolic", "win.rotate-right", "Rotate right"),
             ),
             cluster(
-                button("view-grid-symbolic", "win.grid", "All images in the folder (G)"),
-                button("document-properties-symbolic", "win.image-properties", "Properties (Ctrl+I)"),
+                button("sidebar-show-symbolic", "win.explorer", "Explorer"),
+                button("view-grid-symbolic", "win.grid", "All images in the folder"),
+                button("document-properties-symbolic", "win.image-properties", "Properties"),
             ),
             cluster(self.play_button),
         )
@@ -394,55 +407,40 @@ class DahliaWindow(Gtk.ApplicationWindow):
                 or (getattr(self, "context_menu", None) is not None
                     and self.context_menu.get_visible()))
 
+    # ============================================================ menu bar
+
+    def _menubar_model(self):
+        return menus.build_menubar(self.shortcuts, {
+            "RECENT": self.recent_menu, "PINNED": self.pinned_menu,
+            "CURATED": self.curated_menu, "CONVERT": self.convert_menu})
+
+    def _tip_text(self, text, action):
+        key = self.shortcuts.first(action)
+        return f"{text} ({shortcuts.label(key)})" if key else text
+
+    def _tip(self, widget, text, action):
+        """A tooltip that names ACTION's key, kept up to date as keys change."""
+        self._tips.append((widget, text, action))
+        widget.set_tooltip_text(self._tip_text(text, action))
+
+    def _on_shortcuts_changed(self):
+        """Your keys changed (Settings ▸ Keyboard Shortcuts): the menus and
+        tooltips show the new ones."""
+        self.menubar.set_menu_model(self._menubar_model())
+        for widget, text, action in self._tips:
+            widget.set_tooltip_text(self._tip_text(text, action))
+        self._update_star()
+
     # ===================================================== right-click menu
 
     def _context_model(self):
         """The right-click menu, built fresh so it fits the image shown."""
-        has = self.image is not None and not self.image.error
         path = self.current_path
-        menu = Gio.Menu()
-
-        def section(*items):
-            sec = Gio.Menu()
-            for item in items:
-                if isinstance(item, Gio.MenuItem):
-                    sec.append_item(item)
-                    continue
-                label, action, accel = item
-                entry = Gio.MenuItem.new(label, action)
-                if accel:
-                    entry.set_attribute_value("accel", GLib.Variant.new_string(accel))
-                sec.append_item(entry)
-            menu.append_section(None, sec)
-
-        if path is None:
-            section(("_Open…", "win.open", "<Ctrl>o"))
-            return menu
-        section(("Open _With…", "win.open-with", None),
-                ("Show in _Folder", "win.show-in-folder", None))
-        section(("_Copy Image", "win.copy", "<Ctrl>c"),
-                ("Copy _Path", "win.copy-path", "<Ctrl><Shift>c"))
-        convert = Gio.Menu()
-        current = (self.image.format_name or "").lower() if has else ""
-        for writer, label, ext in CONVERT_FORMATS:
-            if writer in WRITABLE_FORMATS and current not in (writer, ext):
-                item = Gio.MenuItem.new(label, None)
-                item.set_action_and_target_value("win.convert", GLib.Variant.new_string(writer))
-                convert.append_item(item)
-        convert_item = Gio.MenuItem.new_submenu("Con_vert To", convert)
-        section(("_Rename…", "win.rename", "F2"), convert_item)
-        pinned = path in self.pins
-        # (win.toggle-star, not the checkbox-style win.pin, which would leave
-        # a checkbox gap down the whole menu)
-        section(("Remove _Star" if pinned else "_Star as Important", "win.toggle-star", "s"),
-                ("Rotate _Left", "win.rotate-left", "<Shift>r"),
-                ("Rotate _Right", "win.rotate-right", "r"),
-                ("Set as _Wallpaper", "win.wallpaper", None),
-                ("_Animate on the Desktop", "win.fluidity-image", None),
-                ("Make a Fluidity _Scene…", "win.fluidity-studio", None))
-        section(("Move to _Trash", "win.trash", "Delete"))
-        section(("_Properties", "win.image-properties", "<Ctrl>i"))
-        return menu
+        has = self.image is not None and not self.image.error
+        return menus.context_menu(self.shortcuts, path,
+                                  image_format=self.image.format_name if has else None,
+                                  starred=path is not None and path in self.pins,
+                                  recent=self.recent_menu)
 
     def show_context_menu(self, x=None, y=None):
         """At the pointer (or, from the keyboard, the middle of the picture)."""
@@ -551,14 +549,18 @@ class DahliaWindow(Gtk.ApplicationWindow):
             self._refresh_recent_menu()
         elif key == "order":
             self._rescan()
+            self.lookup_action("sort").set_state(GLib.Variant.new_string(self.settings["order"]))
         elif key == "info_overlay":
             self._update_info_panel()
+        if key in ("order", "explorer_hidden"):
+            self.explorer.on_setting_changed(key)
 
     def _on_close_request(self, *_):
         self.recent.disconnect(self._refresh_recent_menu)
         self.recent.disconnect(self._refresh_curated_menu)
         self.pins.disconnect(self._on_pins_changed)
         self.settings.disconnect(self._on_setting_changed)
+        self.shortcuts.disconnect(self._on_shortcuts_changed)
         for source in (self._hide_source, self._slideshow_source, self._toast_source,
                        self._rescan_source):
             if source:
@@ -570,7 +572,52 @@ class DahliaWindow(Gtk.ApplicationWindow):
         self.canvas.stop_animation()
         self.loader.shutdown()
         self.grid.shutdown()
+        self.explorer.shutdown()
         return False
+
+    # ============================================================ explorer
+
+    def set_explorer(self, on, focus=False):
+        """E: pull the Explorer out (or put it away). It opens where the
+        picture on screen is, and is remembered for next time."""
+        on = bool(on)
+        action = self.lookup_action("explorer")
+        if action is not None:
+            action.set_state(GLib.Variant.new_boolean(on))
+        was = self.explorer.get_reveal_child()
+        self.explorer.set_reveal_child(on)
+        if on and not was:
+            self.explorer.open_at(self.current_path)
+        if self.settings["explorer_open"] != on:
+            self.settings["explorer_open"] = on
+        self._update_pull_tab()
+        if on and focus:
+            if self.grid.get_visible():
+                self.hide_grid()
+            # (unless it was put away again before this runs: a quick double press)
+            GLib.idle_add(lambda: self.explorer.get_reveal_child()
+                          and self.explorer.focus_view() and False)
+        elif not on and was:
+            self.canvas.grab_focus()      # the keys are the picture's again
+        self._write_state()
+
+    def open_from_explorer(self, path):
+        """A picture was chosen in the Explorer: show it (stepping within
+        the folder when it's the one already open)."""
+        if self.grid.get_visible():
+            self.hide_grid()
+        if path == self.current_path:
+            return
+        if self.collection is None and self.folder == os.path.dirname(path) and path in self.files:
+            index = self.files.index(path)
+            self._direction = 1 if index > self.index else -1
+            self.go_to(index)
+        else:
+            self.open_path(path)
+
+    def _update_pull_tab(self):
+        self.pull_tab.set_reveal_child(self.bar.get_reveal_child()
+                                       and not self.explorer.get_reveal_child())
 
     # ========================================================= folder grid
 
@@ -611,13 +658,14 @@ class DahliaWindow(Gtk.ApplicationWindow):
         self._refresh_curated_menu()
         self._update_star()
         self._update_info_panel()
+        self.explorer.refresh_stars()
         self._write_state()
 
     def _update_star(self):
         pinned = self.current_path is not None and self.current_path in self.pins
         self.star.set_icon_name("starred-symbolic" if pinned else "non-starred-symbolic")
-        self.star.set_tooltip_text("Important: click to unpin (S)" if pinned
-                                   else "Pin as Important (S)")
+        self.star.set_tooltip_text(self._tip_text(
+            "Important: click to unpin" if pinned else "Pin as Important", "win.pin"))
         if pinned:
             self.star.add_css_class("pinned")
         else:
@@ -711,6 +759,26 @@ class DahliaWindow(Gtk.ApplicationWindow):
         GLib.idle_add(lambda: self._write_state() and False)
         return False
 
+    def _menu_accels(self):
+        """{action: the key the menu bar shows beside it} (for the tests)."""
+        found = {}
+        string = GLib.VariantType.new("s")
+
+        def walk(model):
+            for i in range(model.get_n_items()):
+                action = model.get_item_attribute_value(i, "action", string)
+                accel = model.get_item_attribute_value(i, "accel", string)
+                if action is not None and accel is not None:
+                    found[action.get_string()] = accel.get_string()
+                for link in (Gio.MENU_LINK_SECTION, Gio.MENU_LINK_SUBMENU):
+                    sub = model.get_item_link(i, link)
+                    if sub is not None:
+                        walk(sub)
+        model = self.menubar.get_menu_model()
+        if model is not None:
+            walk(model)
+        return found
+
     def _curated_menu_items(self):
         """The Curated menu's entries, as their labels (for the tests)."""
         labels = []
@@ -792,6 +860,7 @@ class DahliaWindow(Gtk.ApplicationWindow):
             "file-properties": lambda: self.show_properties("file"),
             "rename": self.on_rename, "context-menu": self.show_context_menu,
             "toggle-star": self.toggle_pin,
+            "reveal": lambda: self.set_explorer(True, focus=True),
             "fluidity-image": self.on_fluidity_image,
             "fluidity-studio": lambda: self.get_application().open_studio(inspire=self.current_path),
         }
@@ -804,6 +873,10 @@ class DahliaWindow(Gtk.ApplicationWindow):
             "info", None, GLib.Variant.new_boolean(self.settings["info_overlay"]))
         info.connect("activate", lambda *_: self.toggle_info())
         self.add_action(info)
+        explorer = Gio.SimpleAction.new_stateful("explorer", None, GLib.Variant.new_boolean(False))
+        explorer.connect("activate", lambda a, _p: self.set_explorer(
+            not a.get_state().get_boolean(), focus=True))
+        self.add_action(explorer)
         pin = Gio.SimpleAction.new_stateful("pin", None, GLib.Variant.new_boolean(False))
         pin.connect("activate", lambda *_: self.toggle_pin())
         self.add_action(pin)
@@ -816,6 +889,10 @@ class DahliaWindow(Gtk.ApplicationWindow):
         clear_recent = Gio.SimpleAction.new("clear-recent", None)
         clear_recent.connect("activate", lambda *_: self.recent.clear())
         self.add_action(clear_recent)
+        sort = Gio.SimpleAction.new_stateful("sort", GLib.VariantType.new("s"),
+                                             GLib.Variant.new_string(self.settings["order"]))
+        sort.connect("change-state", lambda _a, v: self.settings.__setitem__("order", v.get_string()))
+        self.add_action(sort)
         convert = Gio.SimpleAction.new("convert", GLib.VariantType.new("s"))
         convert.connect("activate", lambda _a, p: self.on_convert(p.get_string()))
         self.add_action(convert)
@@ -848,8 +925,13 @@ class DahliaWindow(Gtk.ApplicationWindow):
         self._enable("save", has and self.edited is not None)
         current = self.current_path
         for name in ("show-in-folder", "open-with", "trash", "copy-path", "file-properties",
-                     "pin", "rename", "toggle-star", "fluidity-image", "fluidity-studio"):
+                     "pin", "rename", "toggle-star", "fluidity-image", "fluidity-studio",
+                     "reveal"):
             self._enable(name, current is not None)
+        fmt = self.image.format_name if has else None
+        if fmt != getattr(self, "_convert_format", 0):
+            self._convert_format = fmt
+            menus.convert_menu(self.convert_menu, fmt)
         self._update_star()
 
         if current:
@@ -994,6 +1076,7 @@ class DahliaWindow(Gtk.ApplicationWindow):
         path = self.files[index]
         self._want = path
         self._update_ui()                 # title and counter change at once
+        self.explorer.set_current(path)
         if not self._by_slideshow:
             self.show_controls()          # the bars come up for the usual time
         self.loader.load(path, self._on_loaded)
@@ -1081,25 +1164,34 @@ class DahliaWindow(Gtk.ApplicationWindow):
         event = ctrl.get_current_event()
         if event is not None and event.get_surface() != self.get_surface():
             return False                  # a menu or popover has the keyboard
-        if Gdk.keyval_name(keyval) == "F10" and state & Gdk.ModifierType.SHIFT_MASK:
-            self.show_context_menu()
-            return True
-        if Gdk.keyval_name(keyval) in ("F10", "Alt_L", "Alt_R"):
+        name = Gdk.keyval_name(keyval)
+        command = state & shortcuts.COMMAND_MODS
+        # your keys (Settings ▸ Keyboard Shortcuts); Ctrl/Alt/Super ones are
+        # the application's accelerators and never come through here
+        action = None if command else self.shortcuts.lookup(keyval, state)
+        if name in ("F10", "Alt_L", "Alt_R") and action is None:
             self._activity()              # bring the menus back for the keyboard
+            return False
+        if self.explorer.focus_inside():
+            # the Explorer has the keyboard: arrows, Enter and typing are its own;
+            # a function key that opens it (F9) also puts it away
+            if name == "Escape":
+                self.explorer.escape()
+                return True
+            if action == "win.explorer" and Gdk.KEY_F1 <= keyval <= Gdk.KEY_F35:
+                self.set_explorer(False)
+                return True
             return False
         if self.grid.get_visible():
             # arrows, Enter, Home/End… move through the grid; G and Esc close it
-            if state & (Gdk.ModifierType.CONTROL_MASK | Gdk.ModifierType.ALT_MASK):
+            if command:
                 return False
-            name = Gdk.keyval_name(keyval)
-            if name in ("Escape", "g"):
+            if name == "Escape" or action == "win.grid":
                 self.hide_grid()
                 return True
             return self.grid.handle_key(name)
-        if state & (Gdk.ModifierType.CONTROL_MASK | Gdk.ModifierType.ALT_MASK
-                    | Gdk.ModifierType.SUPER_MASK):
-            return False                  # leave Ctrl/Alt combos to the menu accelerators
-        name = Gdk.keyval_name(keyval)
+        if command:
+            return False                  # Ctrl/Alt combos: the accelerators
         if name == "Escape":
             if self._slideshow_source:
                 self.activate_action("win.slideshow")
@@ -1109,13 +1201,10 @@ class DahliaWindow(Gtk.ApplicationWindow):
                 return True
             self.close()                  # this window only; others stay open
             return True
-        action = KEYMAP.get(name)
         if action is None:
             return False
-        if action in ("next", "prev", "first", "last") and self._slideshow_source:
+        if action in ("win.next", "win.prev", "win.first", "win.last") and self._slideshow_source:
             self._restart_slideshow()
-        if not action.startswith("app."):
-            action = "win." + action
         self.activate_action(action)
         return True
 
@@ -1152,6 +1241,7 @@ class DahliaWindow(Gtk.ApplicationWindow):
         if not self.bar.get_reveal_child():
             self.bar.set_reveal_child(True)
             self._set_top_visible(True)
+            self._update_pull_tab()
             self._write_state()
         self._schedule_hide(self._hide_ms)
 
@@ -1171,6 +1261,7 @@ class DahliaWindow(Gtk.ApplicationWindow):
             return False
         self.bar.set_reveal_child(False)
         self._set_top_visible(False)
+        self._update_pull_tab()
         self.canvas.set_cursor_hidden(True)
         self._write_state()
         return False
@@ -1581,6 +1672,7 @@ class DahliaWindow(Gtk.ApplicationWindow):
             "info_visible": self.info_panel.get_reveal_child(),
             "info_lines": self.info_panel.lines() if self.info_panel.get_reveal_child() else [],
             "curated_menu": self._curated_menu_items(),
+            "menu_accels": self._menu_accels(),
             "curated_open": getattr(self, "curated_window", None) is not None,
             "curated_cards": (self.curated_window.card_paths()
                               if getattr(self, "curated_window", None) else []),
@@ -1593,6 +1685,8 @@ class DahliaWindow(Gtk.ApplicationWindow):
             "collection": self.collection,
             "grid_visible": self.grid.get_visible(),
             "grid_selected": self.grid.selected_index() if self.grid.get_visible() else -1,
+            "pull_tab": self.pull_tab.get_reveal_child(),
+            **self.explorer.state(),
         }
         tmp = self._state_file + ".tmp"
         with open(tmp, "w") as fh:

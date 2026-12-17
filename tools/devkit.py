@@ -1371,14 +1371,15 @@ def _check_image_menu(check, image):
         s = h.wait_for(lambda s: s["menu_open"], 3, "right-click menu")
         menus = h.popups()
         check("right-click opens the image's menu", bool(menus), str(menus))
-        # Convert To is the sixth item; its submenu opens beside it
+        # Convert To (below the row of buttons, Open With… and Copy Path…);
+        # its submenu opens beside it
         mx, my, mw, mh = menus[-1]
-        h.glide(mx + 60, my + 198)
+        h.glide(mx + 100, my + 250)
         time.sleep(0.9)
-        subs = [m for m in h.popups() if m[0] > mx + mw - 20]
+        subs = [m for m in h.popups() if m[0] > mx + mw / 2]
         if subs:
             sx, sy, _sw, _sh = subs[-1]
-            h.glide(sx + 50, sy + 24, start=(mx + 60, my + 198))
+            h.glide(sx + 100, sy + 50, start=(mx + 100, my + 250))
             time.sleep(0.4)
             h.mouse("click", "1")
         converted = os.path.join(folder, "photo.jpg")
@@ -1429,7 +1430,7 @@ def _check_image_menu(check, image):
         h.mouse("click", "3")
         h.wait_for(lambda s: s["menu_open"], 3, "right-click menu")
         mx, my, _mw, _mh = h.popups()[-1]
-        h.glide(mx + 60, my + 361)                       # the tenth item
+        h.glide(mx + 100, my + 392)                      # Animate on the Desktop
         time.sleep(0.3)
         h.mouse("click", "1")
         s = h.wait_for(lambda s: s["settings_open"], 5, "Settings ▸ Fluidity")
@@ -1473,7 +1474,7 @@ def _check_submenus(check, image):
         h.wait_for(lambda s: s["menu_open"], 3, "File menu")
         time.sleep(0.5)
         fx, fy, _fw, _fh = h.popups()[-1]
-        recent, plain = (fx + 60, fy + 113), (fx + 60, fy + 186)   # Open Recent, Export As…
+        recent, plain = (fx + 100, fy + 135), (fx + 100, fy + 206)   # Open Recent, Export As…
         h.glide(*recent)
         s = h.wait_for(lambda s: s["menus_open"] == 2, 3, "Open Recent submenu")
         h.glide(*plain, start=recent)
@@ -1768,6 +1769,46 @@ def _check_recent_limit(check):
     shutil.rmtree(tmp, ignore_errors=True)
 
 
+def _check_app_icon(check):
+    """Settings ▸ Desktop ▸ App icon: each colouring installs the icon, at every
+    size, into the person's own icon theme; the shipped icon is white and gold."""
+    from PIL import Image
+    tmp = tempfile.mkdtemp(prefix="dahlia-icon-")
+    script = (
+        "import sys; sys.path.insert(0, sys.argv[1]); from dahlia import icons, APP_ID; "
+        "icons.apply(sys.argv[2]); print(APP_ID)")
+
+    def colours(style):
+        out = subprocess.run([sys.executable, "-c", script, ROOT, style], capture_output=True,
+                             text=True, env=dict(os.environ, XDG_DATA_HOME=tmp))
+        app_id = out.stdout.strip().splitlines()[-1]
+        base = os.path.join(tmp, "icons", "hicolor")
+        sizes = [d for d in os.listdir(base)
+                 if os.path.exists(os.path.join(base, d, "apps", f"{app_id}.png"))]
+        im = Image.open(os.path.join(base, "256x256", "apps", f"{app_id}.png")).convert("RGB")
+        petal = im.getpixel((128, 40))          # a petal near the top
+        centre = im.getpixel((128, 128))        # the stamens
+        svg = os.path.exists(os.path.join(base, "scalable", "apps", f"{app_id}.svg"))
+        return petal, centre, len(sizes), svg
+
+    petal, centre, n, svg = colours("white-gold")
+    check(f"App icon: white & gold installs at every size ({n}) and as SVG; white petals, "
+          "gold centre",
+          n >= 8 and svg and min(petal) > 170 and max(petal) - min(petal) < 40
+          and centre[0] > 180 and centre[2] < centre[0] - 80, f"{petal} {centre}")
+    petal, centre, n, svg = colours("purple-gold")
+    check("…and choosing purple & gold puts a purple dahlia in its place",
+          petal[2] > petal[1] + 40 and petal[0] > petal[1] + 20, str(petal))
+    with open(os.path.join(ROOT, "data", f"{read_const('APP_ID')}.svg")) as fh:
+        shipped = "white, gold centre" in fh.read(2000)
+    from dahlia.settings import Settings
+    with open(os.path.join(tmp, "s.json"), "w") as fh:
+        json.dump({"app_icon": "tartan"}, fh)
+    check("…the shipped icon is white & gold, and a made-up colouring falls back to it",
+          shipped and Settings(os.path.join(tmp, "s.json"))["app_icon"] == "white-gold")
+    shutil.rmtree(tmp, ignore_errors=True)
+
+
 def _check_info_overlay(check):
     """I shows the camera settings, size and file over the picture, follows
     you from image to image, steps aside for the grid, and is remembered."""
@@ -1811,6 +1852,179 @@ def _check_info_overlay(check):
         check("…and I hides it again; the choice is remembered", not off["info_visible"]
               and saved is False)
     shutil.rmtree(tmp, ignore_errors=True)
+
+
+def _check_explorer(check):
+    """E pulls the Explorer out from the left: folders first, then pictures;
+    the keyboard moves through it, shows pictures as it goes, opens folders,
+    goes up and filters; Esc puts it away; it follows the viewer; it's remembered."""
+    from PIL import Image
+    tmp = tempfile.mkdtemp(prefix="dahlia-explorer-")
+    trip = os.path.join(tmp, "Trip")
+    os.makedirs(os.path.join(trip, "Beach"))
+    os.makedirs(os.path.join(trip, "Night"))
+    for i, name in enumerate(("a.png", "b.png", "c.png")):
+        Image.new("RGB", (320, 200), (60 * i, 120, 200)).save(os.path.join(trip, name))
+    for name in ("sand.png", "waves.png"):
+        Image.new("RGB", (200, 200), (220, 200, 120)).save(os.path.join(trip, "Beach", name))
+    with open(os.path.join(trip, "notes.txt"), "w") as fh:
+        fh.write("not a picture")
+    a, b, c = (os.path.join(trip, n) for n in ("a.png", "b.png", "c.png"))
+    with Headless(a) as h:
+        h.key("e")
+        st = h.wait_for(lambda st: st.get("explorer_visible") and st.get("explorer_items")
+                        and st.get("explorer_focus"), 5, "the Explorer")
+        check("E pulls the Explorer out where the picture is: folders first, then pictures "
+              "(nothing else), the picture on screen highlighted",
+              st["explorer_items"] == ["/Beach", "/Night", "a.png", "b.png", "c.png"]
+              and st["explorer_selected"] == a and st["explorer_crumbs"][-1] == "Trip",
+              str(st["explorer_items"]))
+        st = h.wait_for(lambda st: st["canvas_origin"] and st["canvas_origin"][0] > 200, 5,
+                        "the picture to make room")
+        check("…and the picture moves over to make room for it",
+              st["canvas_origin"][0] == st["explorer_allocated"], str(st["canvas_origin"]))
+        h.key("Down")
+        st = h.wait_for(lambda st: st["path"] == b and st["loaded"] == b, 5, "the next picture")
+        check("↓ in the Explorer shows the next picture as you go",
+              st["explorer_selected"] == b and st["explorer_focus"])
+        h.key("Home")
+        h.wait_for(lambda st: st["explorer_selected"] == os.path.join(trip, "Beach"), 5,
+                   "the first row")
+        h.key("Return")
+        st = h.wait_for(lambda st: st["explorer_folder"] == os.path.join(trip, "Beach"), 5,
+                        "the Beach folder")
+        st = h.wait_for(lambda st: st["explorer_items"] == ["sand.png", "waves.png"], 5,
+                        "its pictures")
+        check("Enter on a folder opens it in the Explorer (the picture on screen stays)",
+              st["path"] == b and st["explorer_crumbs"][-2:] == ["Trip", "Beach"])
+        h.key("BackSpace")
+        st = h.wait_for(lambda st: st["explorer_folder"] == trip
+                        and st["explorer_selected"] == os.path.join(trip, "Beach"), 5,
+                        "the way back up")
+        check("Backspace goes up, landing on the folder you came from", True)
+        h.key("N", "i")
+        st = h.wait_for(lambda st: st["explorer_filter"].lower() == "ni", 5, "the filter")
+        st = h.wait_for(lambda st: st["explorer_items"] == ["/Night"], 5, "the filtered list")
+        check("Typing filters the folder by name", True)
+        for _try in range(3):     # xdotool's sent keys are now and then lost on the way
+            h.key("Escape")
+            try:
+                st = h.wait_for(lambda st: not st["explorer_filter"], 1.5, "the filter to clear")
+                break
+            except TimeoutError:
+                continue
+        check("Esc clears the filter first…", st["explorer_visible"]
+              and len(st["explorer_items"]) == 5)
+        h.key("Escape")
+        st = h.wait_for(lambda st: not st["explorer_visible"], 5, "the Explorer to close")
+        with open(os.path.join(h.config_home, "dahlia", "settings.json")) as fh:
+            saved = json.load(fh)
+        check("…then puts the Explorer away; open or closed is remembered",
+              saved.get("explorer_open") is False and not st["explorer_focus"])
+        h.key("Right")
+        h.wait_for(lambda st: st["path"] == c, 5, "→ for the picture again")
+        h.key("e")
+        st = h.wait_for(lambda st: st["explorer_visible"] and st["explorer_selected"] == c, 5,
+                        "the Explorer on c.png")
+        check("→ is the picture's again once it's away; E brings it back on the new picture",
+              True)
+        ox = st["explorer_allocated"] + 300
+        h.mouse("mousemove", "--window", h.window, str(ox), "450", "click", "1")
+        h.wait_for(lambda st: not st["explorer_focus"], 5, "a click on the picture")
+        h.key("Left")
+        st = h.wait_for(lambda st: st["path"] == b and st["explorer_selected"] == b, 5,
+                        "the Explorer to follow")
+        check("With the Explorer open, ← → step through and the highlight follows", True)
+    with Headless(a, settings={"explorer_open": True, "explorer_view": "tiles"}) as h:
+        st = h.wait_for(lambda st: st.get("explorer_visible") and st.get("explorer_selected") == a,
+                        8, "the Explorer at start")
+        check("Left open, it's there next time (with your choice of list or tiles)",
+              st["explorer_view"] == "tiles" and st["explorer_items"][0] == "/Beach")
+    shutil.rmtree(tmp, ignore_errors=True)
+
+
+def _check_shortcuts(check):
+    """Settings ▸ Keyboard Shortcuts: your own keys work, the menus show them,
+    and the key-capture window adds a key, asks before taking one, and keeps
+    Ctrl+Q to itself."""
+    from PIL import Image
+    folder = tempfile.mkdtemp(prefix="dahlia-keys-")
+    for i in range(4):
+        Image.new("RGB", (320, 200), (60 * i, 120, 200)).save(os.path.join(folder, f"pic{i}.png"))
+    first = os.path.join(folder, "pic0.png")
+    keys = {"win.explorer": ["x", "F9"], "win.next": ["n"], "win.grid": []}
+    with Headless(first, settings={"shortcuts": keys}) as h:
+        h.wait_for(lambda s: s["loaded"] == first, 5, "first picture")
+        h.key("Right")
+        time.sleep(0.6)
+        moved = h.state()["path"] != first
+        h.key("n")
+        s = h.wait_for(lambda s: s["path"] != first, 3, "N for next")
+        check("your own keys work, and the ones you took away don't",
+              not moved and s["path"].endswith("pic1.png"), s["path"])
+        h.key("e")
+        time.sleep(0.6)
+        opened_by_e = h.state().get("explorer_visible")
+        h.key("x")
+        s = h.wait_for(lambda s: s.get("explorer_visible"), 3, "X for the Explorer")
+        check("E no longer opens the Explorer; X does", not opened_by_e, str(opened_by_e))
+        h.key("F9")
+        h.wait_for(lambda s: not s.get("explorer_visible"), 3, "F9 to close it")
+        accels = s.get("menu_accels", {})
+        check("the menus show your keys", accels.get("win.explorer") == "x"
+              and accels.get("win.next") == "n" and "win.grid" not in accels,
+              str({k: accels.get(k) for k in ("win.explorer", "win.next", "win.grid")}))
+
+        def stored():
+            try:
+                with open(os.path.join(h.config_home, "dahlia", "settings.json")) as fh:
+                    return json.load(fh).get("shortcuts", {})
+            except (OSError, ValueError):
+                return {}
+
+        def window_at(name):
+            out = subprocess.run(["xdotool", "search", "--onlyvisible", "--name", name],
+                                 env=h.env, capture_output=True, text=True).stdout.split()
+            if not out:
+                return None, 0, 0
+            geo = subprocess.run(["xdotool", "getwindowgeometry", "--shell", out[-1]],
+                                 env=h.env, capture_output=True, text=True).stdout
+            d = dict(kv.split("=", 1) for kv in geo.split() if "=" in kv)
+            return out[-1], int(d["X"]), int(d["Y"])
+
+        h.key("F1")
+        h.wait_for(lambda s: s["settings_open"], 4, "Settings ▸ Keyboard Shortcuts")
+        time.sleep(1)
+        _wid, x, y = window_at("^Settings$")
+        h.mouse("mousemove", str(x + 806), str(y + 227))      # + beside Next image
+        time.sleep(0.3)
+        h.mouse("click", "1")
+        time.sleep(1)
+        cap, _cx, _cy = window_at("^Set Shortcut$")
+        check("+ opens the key-capture window", cap is not None)
+        if cap is None:
+            return
+        h.mouse("windowfocus", "--sync", cap)
+        h.mouse("key", "ctrl+q")
+        time.sleep(0.8)
+        check("Ctrl+Q there is a key to set, not Quit",
+              h.app.poll() is None and "app.quit" not in stored(), str(stored()))
+        h.mouse("key", "r")
+        time.sleep(0.8)
+        asked = stored().get("win.next") == ["n"]
+        h.mouse("key", "Return")
+        time.sleep(0.8)
+        now = stored()
+        check("a key another command has is only taken when you say so",
+              asked and now.get("win.next") == ["n", "r"] and now.get("win.rotate-right") == [],
+              str(now))
+        h.close_window("Settings")
+        h.wait_for(lambda s: not s["settings_open"], 3, "Settings to close")
+        before = h.state()["path"]
+        h.key("r")
+        s = h.wait_for(lambda s: s["path"] != before, 3, "R for next")
+        check("the new key works straight away", s["path"] != before, s["path"])
+    shutil.rmtree(folder, ignore_errors=True)
 
 
 def _check_curated(check):
@@ -2259,6 +2473,9 @@ def cmd_test(_args):
     _check_recent_limit(check)
     _check_curated(check)
     _check_info_overlay(check)
+    _check_explorer(check)
+    _check_shortcuts(check)
+    _check_app_icon(check)
     _check_fluidity(check, files[0])
     _check_studio(check)
     in_folder = loader.list_images(fmt_dir)

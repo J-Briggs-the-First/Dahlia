@@ -114,6 +114,8 @@ for dir in "$SRC"/data/icons/hicolor/*/apps; do
   mkdir -p "$ICONS/$size/apps"
   cp "$dir"/"$APP_ID"* "$ICONS/$size/apps/"
 done
+# the icon's colours, if you chose others in Settings ▸ Desktop
+PYTHONPATH="$PREFIX" python3 -c "from dahlia import icons; icons.apply_saved()" 2>/dev/null || true
 # the red dahlia on .fluidity files
 for dir in "$SRC"/data/icons/hicolor/*/mimetypes; do
   [[ -d "$dir" ]] || continue

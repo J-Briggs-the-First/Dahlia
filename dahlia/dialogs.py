@@ -3,6 +3,7 @@
 import os
 import pwd
 import stat
+import sys
 from datetime import datetime
 from fractions import Fraction
 
@@ -14,6 +15,10 @@ from gi.repository import Gdk, Gio, GLib, Gtk, Pango  # noqa: E402
 
 from . import (APP_ID, APP_NAME, DEFAULT_VIEWER_MIMES, EXTENSION_UUID, PACKAGE_DIR,  # noqa: E402
                REPO_URL, VERSION)
+from . import icons  # noqa: E402
+from . import shortcuts as SHORTCUTS  # noqa: E402
+
+LABEL = SHORTCUTS.LABELS.get
 
 try:  # Pillow is optional; it only adds camera (EXIF) details.
     from PIL import ExifTags, Image as PILImage
@@ -542,58 +547,117 @@ class RenameWindow(Gtk.Window):
             self.close()
 
 
-# (keys, what it does). Keys use GTK accelerator syntax; "mouse:" entries are plain text.
-SHORTCUT_GROUPS = [
-    ("Moving around", [
-        ("Right Page_Down space", "Next image"),
-        ("Left Page_Up BackSpace", "Previous image"),
-        ("mouse:Back / Forward buttons", "Previous / next image"),
-        ("Home", "First image"),
-        ("End", "Last image"),
-    ]),
-    ("Viewing", [
-        ("mouse:Mouse wheel", "Zoom in and out at the pointer"),
-        ("plus", "Zoom in"),
-        ("minus", "Zoom out"),
-        ("f 0", "Best fit"),
-        ("1", "Actual size"),
+# Keys that can't be changed: (keys, what they do). GTK accelerator syntax;
+# "mouse:" entries are plain text.
+FIXED_KEYS = [
+    ("Mouse", [
+        ("mouse:Wheel", "Zoom in and out at the pointer"),
         ("mouse:Drag", "Move around a zoomed image"),
         ("mouse:Double-click", "Fullscreen on / off"),
-        ("F11", "Fullscreen on / off"),
-        ("g", "All images in the folder (grid)"),
-        ("i", "Info overlay: camera settings, size and file, over the picture"),
-        ("F5", "Slideshow"),
-        ("Escape", "Leave slideshow or fullscreen; otherwise close the window"),
+        ("mouse:Right-click", "The image’s menu"),
+        ("mouse:Back / Forward", "Previous / next image"),
     ]),
-    ("Image", [
-        ("s", "Pin as Important (gold ★)"),
-        ("r", "Rotate right"),
-        ("<Shift>r", "Rotate left"),
-        ("h", "Flip horizontally"),
-        ("v", "Flip vertically"),
-        ("<Ctrl>i", "Image properties"),
-        ("<Alt>Return", "File properties"),
-        ("mouse:Right-click", "The image’s menu: rename, convert, copy…"),
-        ("Menu <Shift>F10", "The image’s menu, from the keyboard"),
-        ("F2", "Rename"),
+    ("Always", [
+        ("Escape", "Leave a slideshow or fullscreen; otherwise close the window"),
+        ("F10", "The menus"),
     ]),
-    ("File", [
-        ("<Ctrl>o", "Open"),
-        ("<Ctrl>n", "New window"),
-        ("<Ctrl>s", "Save"),
-        ("<Ctrl><Shift>s", "Export as"),
-        ("<Ctrl>p", "Print"),
-        ("<Ctrl>F8", "Set as wallpaper"),
-        ("<Ctrl>c", "Copy image"),
-        ("<Ctrl><Shift>c", "Copy file path"),
-        ("Delete", "Move to Trash"),
-        ("<Ctrl>z", "Undo Move to Trash"),
-        ("<Ctrl>comma", "Settings"),
-        ("F1", "This list"),
-        ("<Ctrl>w", "Close window"),
-        ("<Ctrl>q", "Quit"),
+    ("In the Explorer", [
+        ("Up Down", "Move through the folder; each picture shows as you go"),
+        ("Return", "Open a folder, or show a picture"),
+        ("BackSpace <Alt>Up", "The enclosing folder"),
+        ("<Alt>Left <Alt>Right", "Back / forward"),
+        ("mouse:Type", "Filter the folder by name"),
+        ("Escape", "Clear the filter, then close the Explorer"),
     ]),
 ]
+
+
+class KeyCapture(Gtk.Window):
+    """Press the new key for a command. Esc cancels; a key another command
+    has is only taken from it when you say so."""
+
+    def __init__(self, parent, shortcuts, action, replacing=None):
+        super().__init__(transient_for=parent, modal=True, title="Set Shortcut",
+                         default_width=420, resizable=False)
+        self.add_css_class("dahlia-settings")
+        self.add_css_class("key-capture")
+        self.shortcuts = shortcuts
+        self.action = action
+        self.replacing = replacing
+        self.pending = None
+        self.set_titlebar(Gtk.HeaderBar(show_title_buttons=False))
+
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=14, margin_top=22,
+                      margin_bottom=20, margin_start=26, margin_end=26)
+        title = Gtk.Label(xalign=0.5, wrap=True, justify=Gtk.Justification.CENTER)
+        title.set_markup(f"Press the new key for <b>{GLib.markup_escape_text(LABEL(action))}</b>")
+        box.append(title)
+        self.preview = Gtk.ShortcutLabel(accelerator=replacing or "", halign=Gtk.Align.CENTER,
+                                         disabled_text="…")
+        self.preview.add_css_class("capture-preview")
+        box.append(self.preview)
+        self.note = Gtk.Label(wrap=True, justify=Gtk.Justification.CENTER,
+                              label="Esc cancels")
+        self.note.add_css_class("dim-label")
+        box.append(self.note)
+        buttons = Gtk.Box(spacing=8, halign=Gtk.Align.END)
+        cancel = Gtk.Button(label="Cancel")
+        cancel.connect("clicked", lambda *_: self.close())
+        self.take = Gtk.Button(label="Use It Here", visible=False)
+        self.take.add_css_class("suggested-action")
+        self.take.connect("clicked", lambda *_: self._apply(self.pending))
+        buttons.append(cancel)
+        buttons.append(self.take)
+        box.append(buttons)
+        self.set_child(box)
+
+        keys = Gtk.EventControllerKey()
+        keys.set_propagation_phase(Gtk.PropagationPhase.CAPTURE)
+        keys.connect("key-pressed", self._on_key)
+        self.add_controller(keys)
+
+    def _on_key(self, _ctrl, keyval, _code, state):
+        name = Gdk.keyval_name(keyval)
+        mods = state & Gtk.accelerator_get_default_mod_mask()
+        if name == "Escape" and not mods:
+            self.close()
+            return True
+        if name in ("Return", "KP_Enter") and not mods and self.pending:
+            self._apply(self.pending)
+            return True
+        accel = SHORTCUTS.normalize(keyval, state)
+        if accel is None:
+            return True                   # a modifier on its own: wait for the key
+        self.preview.set_accelerator(accel)
+        reserved = SHORTCUTS.RESERVED.get(name) if not mods & SHORTCUTS.COMMAND_MODS else None
+        if reserved:
+            self._say(f"{SHORTCUTS.label(accel)} {reserved}. Try another key.", error=True)
+            return True
+        owner = self.shortcuts.owner(accel, besides=self.action)
+        if owner:
+            self.pending = accel
+            self._say(f"{SHORTCUTS.label(accel)} is used for “{LABEL(owner)}”. "
+                      "Use it here instead, or press another key.", error=True)
+            self.take.set_visible(True)
+            return True
+        self._apply(accel)
+        return True
+
+    def _say(self, text, error=False):
+        self.note.set_label(text)
+        if error:
+            self.note.add_css_class("warning")
+        else:
+            self.note.remove_css_class("warning")
+
+    def _apply(self, accel):
+        keys = self.shortcuts.get(self.action)
+        if self.replacing in keys:
+            keys[keys.index(self.replacing)] = accel
+        elif accel not in keys:
+            keys.append(accel)
+        self.shortcuts.set(self.action, keys)
+        self.close()
 
 
 def _desktop_id():
@@ -642,6 +706,8 @@ class SettingsWindow(Gtk.Window):
         self.settings = settings
         self.recent = recent
         self.pins = pins
+        self.shortcuts = getattr(parent, "shortcuts", None) or SHORTCUTS.Shortcuts(settings)
+        self.key_capture = None
 
         self.set_titlebar(Gtk.HeaderBar())
         self.stack = Gtk.Stack(transition_type=Gtk.StackTransitionType.CROSSFADE, hexpand=True)
@@ -675,6 +741,7 @@ class SettingsWindow(Gtk.Window):
         self.recent.disconnect(self._update_recent)
         self.pins.disconnect(self._update_pins)
         self.settings.disconnect(self._on_setting)
+        self.shortcuts.disconnect(self._fill_shortcuts)
         return False
 
     # -------------------------------------------------------------- pages
@@ -789,11 +856,58 @@ class SettingsWindow(Gtk.Window):
             self._list(self._row_widget(topbar_texts, self.topbar_switch)),
             self._heading("Default app"),
             self._list(self._row_widget(self.default_label, self.default_button)),
+            self._heading("App icon"),
+            self._icon_picker(),
             foot,
         )
         self._update_topbar()
         self._update_default()
         return page
+
+    def _icon_picker(self):
+        """The icon's colours, as a row of dahlias: the one you click is the
+        icon in the menus, the dash and the window list, straight away."""
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+        box.add_css_class("icon-picker")
+        row = Gtk.Box(spacing=10, homogeneous=True)
+        self.icon_buttons = {}
+        group = None
+        for style, (name, *_tables) in icons.STYLES.items():
+            inner = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6,
+                            margin_top=8, margin_bottom=8)
+            picture = Gtk.Image(pixel_size=72)
+            picture.set_from_paintable(Gdk.Texture.new_for_pixbuf(icons.pixbuf(style, 144)))
+            inner.append(picture)
+            label = Gtk.Label(label=name, wrap=True, justify=Gtk.Justification.CENTER,
+                              max_width_chars=12)
+            label.add_css_class("caption")
+            inner.append(label)
+            button = Gtk.ToggleButton(child=inner, tooltip_text=name, group=group)
+            button.add_css_class("flat")
+            button.add_css_class("icon-choice")
+            group = group or button
+            button.set_active(self.settings["app_icon"] == style)
+            button.connect("toggled", self._on_icon_chosen, style)
+            self.icon_buttons[style] = button
+            row.append(button)
+        box.append(row)
+        note = Gtk.Label(label="White with a gold centre suits a dark desktop. The icon changes "
+                               "in the menus, the dash and the window list at once; "
+                               "reinstalling keeps your choice.",
+                         xalign=0, wrap=True)
+        note.add_css_class("dim-label")
+        note.add_css_class("caption")
+        box.append(note)
+        return box
+
+    def _on_icon_chosen(self, button, style):
+        if not button.get_active() or self.settings["app_icon"] == style:
+            return
+        self.settings["app_icon"] = style
+        try:
+            icons.apply(style)
+        except Exception as e:  # noqa: BLE001  the choice is saved; say why it didn't show
+            print(f"dahlia: couldn't install the icon: {e}", file=sys.stderr)
 
     # ------------------------------------------------------------ helpers
 
@@ -1251,33 +1365,140 @@ class SettingsWindow(Gtk.Window):
     # ----------------------------------------------------------- shortcuts
 
     def _shortcuts_page(self):
-        grid = Gtk.Grid(column_spacing=40, row_spacing=8, margin_top=18, margin_bottom=18,
-                        margin_start=24, margin_end=24, column_homogeneous=True)
-        # two columns (left: first two groups, right: the rest); one table per
-        # column so the descriptions line up under each other
-        columns = [Gtk.Grid(column_spacing=16, row_spacing=7) for _ in range(2)]
-        rows = [0, 0]
-        for i, (title, items) in enumerate(SHORTCUT_GROUPS):
-            c = 0 if i < 2 else 1
-            col = columns[c]
+        """Every command and its keys: click a key to change it, × to take it
+        away, + to add another; ↺ puts a command's keys back as they were."""
+        intro = Gtk.Label(wrap=True, xalign=0, label=(
+            "Click a key to change it, or + to give a command another key. Keys with "
+            "Ctrl or Alt work everywhere in the window; plain keys work while you're "
+            "looking at a picture."))
+        intro.add_css_class("dim-label")
+        self.shortcut_search = Gtk.SearchEntry(placeholder_text="Find a command or key",
+                                               hexpand=True)
+        self.shortcut_search.connect("search-changed", lambda *_: self._filter_shortcuts())
+        self.reset_all = Gtk.Button(label="Reset All…")
+        self.reset_all.connect("clicked", self._on_reset_all)
+        tools = Gtk.Box(spacing=10, margin_top=6)
+        tools.append(self.shortcut_search)
+        tools.append(self.reset_all)
+
+        self.shortcut_groups = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+        self.shortcut_rows = []       # (row, heading, text to search)
+        fixed = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+        for title, items in FIXED_KEYS:
+            fixed.append(self._heading(title))
+            fixed.append(self._list(*[self._fixed_key_row(keys, desc) for keys, desc in items]))
+        fixed_title = Gtk.Label(label="Keys that stay the same", xalign=0, margin_top=26)
+        fixed_title.add_css_class("title-4")
+
+        page = self._page(intro, tools, self.shortcut_groups, fixed_title, fixed)
+        page.add_css_class("shortcuts-page")
+        self._fill_shortcuts()
+        self.shortcuts.connect(self._fill_shortcuts)
+        return page
+
+    def _fill_shortcuts(self):
+        box = self.shortcut_groups
+        while (child := box.get_first_child()) is not None:
+            box.remove(child)
+        self.shortcut_rows = []
+        for title, items in SHORTCUTS.COMMANDS:
             heading = self._heading(title)
-            if rows[c]:
-                heading.set_margin_top(18)
-            col.attach(heading, 0, rows[c], 2, 1)
-            rows[c] += 1
-            for keys, desc in items:
-                if keys.startswith("mouse:"):
-                    key_widget = Gtk.Label(label=keys[6:], xalign=0)
-                    key_widget.add_css_class("mouse-key")
-                else:
-                    key_widget = Gtk.ShortcutLabel(accelerator=keys)
-                key_widget.set_halign(Gtk.Align.START)
-                key_widget.set_valign(Gtk.Align.CENTER)
-                col.attach(key_widget, 0, rows[c], 1, 1)
-                col.attach(Gtk.Label(label=desc, xalign=0, hexpand=True, wrap=True), 1, rows[c], 1, 1)
-                rows[c] += 1
-        grid.attach(columns[0], 0, 0, 1, 1)
-        grid.attach(columns[1], 1, 0, 1, 1)
-        scroller = Gtk.ScrolledWindow(vexpand=True, hscrollbar_policy=Gtk.PolicyType.NEVER)
-        scroller.set_child(grid)
-        return scroller
+            box.append(heading)
+            listbox = self._list(*[self._command_row(action, label)
+                                   for action, label, _keys in items])
+            box.append(listbox)
+            self.shortcut_rows.append((None, heading, listbox))
+        self.reset_all.set_sensitive(bool(self.shortcuts.customized()))
+        self._filter_shortcuts()
+
+    def _command_row(self, action, label):
+        keys = self.shortcuts.get(action)
+        changed = not self.shortcuts.is_default(action)
+        name = Gtk.Box(spacing=8, valign=Gtk.Align.CENTER)
+        name.append(Gtk.Label(label=label, xalign=0))
+        if changed:
+            dot = Gtk.Label(label="changed")
+            dot.add_css_class("changed-badge")
+            name.append(dot)
+
+        chips = Gtk.Box(spacing=6, halign=Gtk.Align.END)
+        for key in keys:
+            chips.append(self._key_chip(action, key))
+        if not keys:
+            none = Gtk.Label(label="No key")
+            none.add_css_class("dim-label")
+            chips.append(none)
+        add = Gtk.Button(icon_name="list-add-symbolic", tooltip_text=f"Add a key for {label}")
+        add.add_css_class("flat")
+        add.add_css_class("key-add")
+        add.connect("clicked", lambda *_: self._capture(action))
+        chips.append(add)
+        reset = Gtk.Button(icon_name="edit-undo-symbolic", tooltip_text="Back to the default keys",
+                           opacity=1 if changed else 0, sensitive=changed)
+        reset.add_css_class("flat")
+        reset.connect("clicked", lambda *_: self.shortcuts.reset(action))
+        chips.append(reset)
+
+        row = self._row_widget(name, chips)
+        row.search_text = " ".join([label, action] + [SHORTCUTS.label(k) for k in keys]).lower()
+        row.action_name = action
+        return row
+
+    def _key_chip(self, action, key):
+        """A key: click to change it, × to take it away."""
+        chip = Gtk.Box()
+        chip.add_css_class("key-chip")
+        change = Gtk.Button(child=Gtk.ShortcutLabel(accelerator=key),
+                            tooltip_text="Change this key")
+        change.add_css_class("flat")
+        change.connect("clicked", lambda *_: self._capture(action, key))
+        chip.append(change)
+        remove = Gtk.Button(icon_name="window-close-symbolic",
+                            tooltip_text=f"Remove {SHORTCUTS.label(key)}")
+        remove.add_css_class("flat")
+        remove.add_css_class("key-remove")
+        remove.connect("clicked", lambda *_: self.shortcuts.remove(action, key))
+        chip.append(remove)
+        return chip
+
+    def _fixed_key_row(self, keys, desc):
+        if keys.startswith("mouse:"):
+            key_widget = Gtk.Label(label=keys[6:], xalign=0)
+            key_widget.add_css_class("mouse-key")
+        else:
+            key_widget = Gtk.ShortcutLabel(accelerator=keys)
+        return self._row_widget(Gtk.Label(label=desc, xalign=0, wrap=True), key_widget)
+
+    def _filter_shortcuts(self):
+        text = self.shortcut_search.get_text().strip().lower() if hasattr(
+            self, "shortcut_search") else ""
+        for _row, heading, listbox in self.shortcut_rows:
+            shown = 0
+            row = listbox.get_first_child()
+            while row is not None:
+                match = not text or text in getattr(row, "search_text", "")
+                row.set_visible(match)
+                shown += match
+                row = row.get_next_sibling()
+            heading.set_visible(shown > 0)
+            listbox.set_visible(shown > 0)
+
+    def _capture(self, action, replacing=None):
+        win = KeyCapture(self, self.shortcuts, action, replacing)
+        self.key_capture = win
+        win.connect("close-request", lambda *_: setattr(self, "key_capture", None) or False)
+        win.present()
+
+    def _on_reset_all(self, button):
+        dialog = Gtk.AlertDialog(message="Put every shortcut back?",
+                                 detail="All the keys you changed go back to Dahlia's own.",
+                                 buttons=["Cancel", "Reset All"], cancel_button=0,
+                                 default_button=0)
+
+        def done(d, res):
+            try:
+                if d.choose_finish(res) == 1:
+                    self.shortcuts.reset()
+            except GLib.Error:
+                pass
+        dialog.choose(self, None, done)

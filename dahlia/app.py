@@ -13,72 +13,8 @@ from gi.repository import Gdk, Gio, GLib, Gtk  # noqa: E402
 from . import APP_ID, APP_NAME, DATA_DIR, PACKAGE_DIR, VERSION  # noqa: E402
 from .dialogs import SettingsWindow  # noqa: E402
 from .settings import OpenImages, PinnedImages, RecentImages, Settings  # noqa: E402
+from .shortcuts import Shortcuts, apply_accels  # noqa: E402
 from .window import DahliaWindow, save_widget_png  # noqa: E402
-
-# (label, action, accel shown in the menu).  Keys that the window handles
-# itself are only *displayed* here, so they are never processed twice.
-# "RECENT" and "PINNED" are submenus the window fills in; a title with the
-# sections "CURATED" is a whole menu the window fills in (your starred images).
-MENU = [
-    ("_File", [
-        [("_New Window", "app.new-window", None), ("_Open…", "win.open", None),
-         "PINNED", "RECENT"],
-        [("_Save", "win.save", None), ("_Export As…", "win.save-as", None)],
-        [("_Print…", "win.print", None), ("Set as _Wallpaper", "win.wallpaper", None)],
-        [("Open _With…", "win.open-with", None), ("Show in _Folder", "win.show-in-folder", None),
-         ("_Rename…", "win.rename", "F2")],
-        [("_Properties", "win.file-properties", None)],
-        [("Move to _Trash", "win.trash", "Delete")],
-        [("_Close Window", "win.close", None), ("_Quit", "app.quit", None)],
-    ]),
-    ("_Edit", [
-        [("_Undo Move to Trash", "win.undo", None)],
-        [("_Copy Image", "win.copy", None), ("Copy _Path", "win.copy-path", None)],
-        [("_Settings", "app.settings", None)],
-    ]),
-    ("_View", [
-        [("Zoom _In", "win.zoom-in", "plus"), ("Zoom _Out", "win.zoom-out", "minus"),
-         ("Best _Fit", "win.zoom-fit", "f"), ("_Actual Size", "win.zoom-100", "1")],
-        [("All _Images in Folder", "win.grid", "g"), ("_Info Overlay", "win.info", "i")],
-        [("_Slideshow", "win.slideshow", "F5"), ("Slideshow of _Starred", "app.starred-slideshow", None),
-         ("F_ullscreen", "win.fullscreen", "F11")],
-    ]),
-    ("_Go", [
-        [("_Previous Image", "win.prev", "Left"), ("_Next Image", "win.next", "Right")],
-        [("_First Image", "win.first", "Home"), ("_Last Image", "win.last", "End")],
-    ]),
-    ("_Image", [
-        [("Pin as _Important", "win.pin", "s")],
-        [("Rotate _Left", "win.rotate-left", "<Shift>r"), ("Rotate _Right", "win.rotate-right", "r")],
-        [("Flip _Horizontally", "win.flip-h", "h"), ("Flip _Vertically", "win.flip-v", "v")],
-        [("Image _Properties", "win.image-properties", None)],
-    ]),
-    ("_Curated", "CURATED"),
-    ("_Help", [
-        [("_Keyboard Shortcuts", "app.shortcuts", "F1")],
-        [(f"_About {APP_NAME}", "app.about", None)],
-    ]),
-]
-
-ACCELS = {
-    "app.new-window": ["<Ctrl>n"],
-    "win.open": ["<Ctrl>o"],
-    "win.save": ["<Ctrl>s"],
-    "win.save-as": ["<Ctrl><Shift>s"],
-    "win.print": ["<Ctrl>p"],
-    "win.wallpaper": ["<Ctrl>F8"],
-    "win.file-properties": ["<Alt>Return"],
-    "win.image-properties": ["<Ctrl>i"],
-    "win.close": ["<Ctrl>w"],
-    "win.undo": ["<Ctrl>z"],
-    "win.copy": ["<Ctrl>c"],
-    "win.copy-path": ["<Ctrl><Shift>c"],
-    "win.zoom-in": ["<Ctrl>plus", "<Ctrl>equal"],
-    "win.zoom-out": ["<Ctrl>minus"],
-    "win.zoom-100": ["<Ctrl>0"],
-    "app.quit": ["<Ctrl>q"],
-    "app.settings": ["<Ctrl>comma"],
-}
 
 # Command-line options: (long name, short letter or "", help text)
 OPTIONS = [
@@ -99,37 +35,6 @@ OPTIONS = [
 ]
 
 
-def build_menu():
-    """The menu bar, plus the (empty) models each window fills with recent,
-    pinned and curated (starred) images."""
-    bar = Gio.Menu()
-    recent = Gio.Menu()
-    pinned = Gio.Menu()
-    curated = Gio.Menu()
-    for title, sections in MENU:
-        if sections == "CURATED":
-            bar.append_submenu(title, curated)
-            continue
-        menu = Gio.Menu()
-        for section in sections:
-            sec = Gio.Menu()
-            for entry in section:
-                if entry == "RECENT":
-                    sec.append_submenu("Open _Recent", recent)
-                    continue
-                if entry == "PINNED":
-                    sec.append_submenu("Open _Pinned", pinned)
-                    continue
-                label, action, accel = entry
-                item = Gio.MenuItem.new(label, action)
-                if accel:
-                    item.set_attribute_value("accel", GLib.Variant.new_string(accel))
-                sec.append_item(item)
-            menu.append_section(None, sec)
-        bar.append_submenu(title, menu)
-    return bar, recent, pinned, curated
-
-
 class DahliaApp(Gtk.Application):
     def __init__(self):
         flags = Gio.ApplicationFlags.HANDLES_COMMAND_LINE
@@ -141,6 +46,7 @@ class DahliaApp(Gtk.Application):
         self.windows = []
         self.settings = Settings()
         self.settings.watch()
+        self.shortcuts = Shortcuts(self.settings)
         self.recent = RecentImages()
         self.recent.set_limit(self.settings["recent_limit"])
         self.settings.connect(lambda key: key == "recent_limit"
@@ -185,8 +91,8 @@ class DahliaApp(Gtk.Application):
             action = Gio.SimpleAction.new(name, None)
             action.connect("activate", lambda *_a, fn=fn: fn())
             self.add_action(action)
-        for action, accels in ACCELS.items():
-            self.set_accels_for_action(action, accels)
+        apply_accels(self, self.shortcuts)
+        self.shortcuts.connect(lambda: apply_accels(self, self.shortcuts))
 
         self._install_dev_hooks()
 
@@ -201,9 +107,7 @@ class DahliaApp(Gtk.Application):
         return self.windows[-1] if self.windows else None
 
     def new_window(self):
-        menubar, recent_menu, pinned_menu, curated_menu = build_menu()
-        win = DahliaWindow(self, menubar, recent_menu, pinned_menu,
-                           self.settings, self.recent, self.pins, curated_menu=curated_menu)
+        win = DahliaWindow(self, self.settings, self.recent, self.pins)
         win.connect("close-request", self._on_close)
         self.windows.append(win)
         return win
@@ -439,8 +343,8 @@ class DahliaApp(Gtk.Application):
             for i, pop in enumerate(win.open_popovers()):
                 save_widget_png(pop, f"{stem}-menu{i}.png")
             others = [w for w in Gtk.Window.list_toplevels()
-                      if w.get_visible() and w.get_transient_for() is win
-                      and w is not self.settings_window]
+                      if w.get_visible() and w is not self.settings_window
+                      and w.get_transient_for() in (win, self.settings_window)]
             for i, dialog in enumerate(others):
                 save_widget_png(dialog, f"{stem}-dialog{i}.png")
             tools = [w for w in self.get_windows()
