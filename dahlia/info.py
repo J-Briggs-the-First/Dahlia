@@ -94,7 +94,7 @@ class InfoPanel(Gtk.Revealer):
 
     ROWS = (("camera", "camera-photo-symbolic"), ("taken", "x-office-calendar-symbolic"),
             ("size", "image-x-generic-symbolic"), ("file", "text-x-generic-symbolic"),
-            ("location", "mark-location-symbolic"))
+            ("location", "mark-location-symbolic"), ("categories", "dahlia-tag-symbolic"))
 
     def __init__(self):
         super().__init__(transition_type=Gtk.RevealerTransitionType.CROSSFADE,

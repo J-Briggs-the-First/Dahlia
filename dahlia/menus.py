@@ -17,7 +17,8 @@ CONVERT_FORMATS = [("png", "PNG", "png"), ("jpeg", "JPEG", "jpg"), ("webp", "Web
 SORTS = [("name", "By _Name"), ("newest", "_Newest First"), ("oldest", "_Oldest First")]
 
 # (title, sections). An item is (label, action) or (label, action, target);
-# a string names a submenu the window fills in: RECENT, PINNED, CONVERT, SORT.
+# a string names a submenu the window fills in: RECENT, PINNED, CONVERT, SORT,
+# CATEGORIES (tick the image's) and CATEGORIES_GO (look through one).
 # A menu whose sections are "CURATED" is filled in whole by the window.
 # Mnemonics (the underlined letters) are unique within each menu.
 MENUBAR = [
@@ -25,7 +26,7 @@ MENUBAR = [
         [("_New Window", "app.new-window"), ("_Open…", "win.open"),
          ("Open S_tarred", "PINNED"), ("Open _Recent", "RECENT")],
         [("_Save", "win.save"), ("_Export As…", "win.save-as"), ("Con_vert To", "CONVERT")],
-        [("_Print…", "win.print")],
+        [("_Print…", "win.print"), ("Sen_d Starred to Phone…", "app.send-to-phone")],
         [("Open _With…", "win.open-with"), ("Show in _Files", "win.show-in-folder"),
          ("Rena_me…", "win.rename"), ("Propert_ies", "win.file-properties")],
         [("Move to Tras_h", "win.trash")],
@@ -48,9 +49,10 @@ MENUBAR = [
         [("_Previous Image", "win.prev"), ("_Next Image", "win.next")],
         [("_First Image", "win.first"), ("_Last Image", "win.last")],
         [("_Starred Images", "win.show-starred"), ("Starred Sli_deshow", "app.starred-slideshow")],
+        [("_Categories", "CATEGORIES_GO")],
     ]),
     ("_Image", [
-        [("_Star as Important", "win.pin")],
+        [("_Star as Important", "win.pin"), ("Ca_tegories", "CATEGORIES")],
         [("Rotate _Left", "win.rotate-left"), ("Rotate _Right", "win.rotate-right"),
          ("Flip _Horizontally", "win.flip-h"), ("Flip _Vertically", "win.flip-v")],
         [("Set as _Wallpaper", "win.wallpaper"), ("_Animate on the Desktop", "win.fluidity-image"),
@@ -120,7 +122,7 @@ def build_menubar(shortcuts, submenus):
 
 
 def context_menu(shortcuts, path, image_format=None, starred=False, has_image=True,
-                 recent=None):
+                 recent=None, categories=None):
     """The right-click menu, made fresh for the image shown."""
     menu = Gio.Menu()
 
@@ -146,6 +148,8 @@ def context_menu(shortcuts, path, image_format=None, starred=False, has_image=Tr
            item("Remove Star" if starred else "Star as Important", "win.toggle-star",
                 icon="starred-symbolic" if starred else "non-starred-symbolic")]
     section(*row, hint="horizontal-buttons")
+    if categories is not None:
+        section(Gio.MenuItem.new_submenu("Ca_tegories", categories))
     section(("Open _With…", "win.open-with"), ("Show in _Files", "win.show-in-folder"),
             ("Show in _Explorer", "win.reveal"))
     convert = Gio.Menu()

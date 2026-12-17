@@ -52,10 +52,11 @@ it; if yours doesn't, add `sudo apt install libreoffice-draw`.
 
 ### On your phone
 
-Dahlia also runs on Android and iPhone. It shows your albums and starred pictures, with a
-swipe-through viewer, pinch-zoom, info, slideshows, share and delete. It's in `mobile/`; see
-[mobile/README.md](mobile/README.md) to build it and put it on your phone. Android builds on this
-computer; an iPhone build needs a Mac.
+Dahlia also runs on Android and iPhone. It shows your albums, starred pictures and
+[categories](#categories), with a swipe-through viewer, pinch-zoom, info, slideshows, share and
+delete. It's in `mobile/`; see [mobile/README.md](mobile/README.md) to build it and put it on your
+phone. Android builds on this computer; an iPhone build needs a Mac. To take your stars and
+categories with you, see [Send to your phone](#send-to-your-phone).
 
 ---
 
@@ -108,6 +109,32 @@ there you can:
   name;
 - **Open** one (double-click or **Enter**), show it in its folder, or play them all as a
   **Slideshow**.
+
+### Categories
+
+Sort pictures into groups of your own: **Family**, **Memes**, **Sexy** to begin with, and as
+many more as you like. A picture can be in several.
+
+- **Ctrl+1** to **Ctrl+9** put the picture in the first nine categories, or take it out again.
+- **Image ▸ Categories** and the right-click menu tick the picture's categories; **New
+  Category…** makes one and puts the picture straight in.
+- **Go ▸ Categories** looks through one, newest first, wherever its pictures are.
+- The [info overlay](#the-info-overlay) (**I**) names the picture's categories.
+- **Settings ▸ Categories** renames, reorders and removes them (the pictures stay where they
+  are), and chooses which go to your phone.
+
+### Send to your phone
+
+**File ▸ Send Starred to Phone…** (or **Settings ▸ Pinned & Recent ▸ Send to Phone…**) copies
+your starred images into a folder named **Dahlia Starred**, and each category into its own
+(**Dahlia Memes**, **Dahlia Family**…). Pick your phone in the folder picker if it's plugged in
+by USB, or a folder you sync to it (Syncthing, Nextcloud, Google Drive) or copy over yourself.
+
+Dahlia on the phone stars everything in Dahlia Starred and files the rest under their categories.
+Send again whenever you like: only new and changed pictures are copied, and what you've unstarred
+or taken out of a category leaves the phone too. Dahlia only ever removes files it put there
+itself. A category whose phone switch is off in **Settings ▸ Categories** stays on this
+computer. A picture that is both starred and in a category is copied once for each.
 
 ### The info overlay
 
@@ -186,11 +213,11 @@ The menu bar sits in the strip along the top and fades with the controls. Press 
 
 | Menu | What's in it |
 |---|---|
-| File | New Window, Open, Open Starred ▸, Open Recent ▸ · Save, Export As, Convert To ▸ · Print · Open With, Show in Files, Rename, Properties · Move to Trash · Close, Quit |
+| File | New Window, Open, Open Starred ▸, Open Recent ▸ · Save, Export As, Convert To ▸ · Print, Send Starred to Phone · Open With, Show in Files, Rename, Properties · Move to Trash · Close, Quit |
 | Edit | Undo Move to Trash · Copy Image, Copy Path · Settings, Keyboard Shortcuts |
 | View | Zoom In / Out, Best Fit, Actual Size · Explorer, All Images, Info Overlay · Sort Images ▸ (by name, newest or oldest first) · Slideshow, Fullscreen |
-| Go | Previous, Next, First, Last · Starred Images, Starred Slideshow |
-| Image | Star · Rotate, Flip · Set as Wallpaper, Animate on the Desktop, Make a Fluidity Scene · Image Properties |
+| Go | Previous, Next, First, Last · Starred Images, Starred Slideshow · Categories ▸ |
+| Image | Star, Categories ▸ · Rotate, Flip · Set as Wallpaper, Animate on the Desktop, Make a Fluidity Scene · Image Properties |
 | Curated | Your most used starred images, and the Curated window |
 | Help | Keyboard Shortcuts · Fluidity Studio · About |
 
@@ -201,6 +228,8 @@ Each item has its own underlined letter, so **Alt+F**, then **V** opens Convert 
 
 Right-click the picture (or press the **Menu** key or **Shift+F10**). A row of buttons along the
 top copies, rotates and stars the picture. Below it are:
+
+- **Categories**, to tick the picture's
 
 - Open With, Show in Files, and **Show in Explorer** (the Explorer opens on that picture)
 - Copy Path, **Rename** (**F2**) and **Convert To**. Convert To saves a PNG, JPEG, WebP, TIFF or
@@ -261,7 +290,8 @@ The copy button at the top left copies all of it as text.
 |---|---|
 | Viewing | How quickly the controls hide · the order ← → go in (name, newest, oldest) · loop back to the first image · slideshow speed |
 | Windows & Files | One window or many · ask before moving to the Trash |
-| Pinned & Recent | Your starred images · remember recently viewed images, how many (10 to 200), or clear them |
+| Pinned & Recent | Your starred images · send them to your phone · remember recently viewed images, how many (10 to 200), or clear them |
+| Categories | Your categories: look through, rename, reorder or remove them · which go to your phone |
 | Desktop | Show the top-bar icon · make Dahlia your default image viewer · the app icon's colours |
 | Fluidity | Animate the desktop · the scene, with a live preview · speed · frame rate · detail · pause on battery · add your own scenes |
 | About | Version, what Dahlia is built with, which extra-format tools this computer has, where Dahlia keeps its files, and links (also **Help ▸ About**) |
@@ -585,6 +615,7 @@ dahlia -f -s ~/Pictures       fullscreen slideshow of a folder
 dahlia --starred -s -f        fullscreen slideshow of your starred images
 dahlia --pin a.jpg            star an image without opening it  (--unpin to unstar)
 dahlia --list-pinned          print your starred images
+dahlia --send-starred DIR     copy your stars and categories to DIR, for the phone
 dahlia --list-recent          print your most-viewed images
 dahlia --curated              your curated images, to add, edit or remove them
 dahlia --settings             open Settings
@@ -617,7 +648,7 @@ If Dahlia is already running, the command goes to it.
 | What | Where |
 |---|---|
 | Settings | `~/.config/dahlia/settings.json` |
-| Starred and recent images | `~/.local/state/dahlia/` |
+| Starred and recent images, categories | `~/.local/state/dahlia/` |
 | The installed app | `~/.local/share/dahlia/` and `~/.local/bin/dahlia` |
 | The top-bar extension | `~/.local/share/gnome-shell/extensions/dahlia@j-briggs-the-first.github.io/` |
 | CorelDRAW, Visio, EMF… already drawn once | `~/.cache/dahlia/` (safe to delete) |
@@ -682,7 +713,7 @@ bin/dahlia path/to/image.jpg
 |---|---|
 | `devkit.py doctor` | Check this machine has everything Dahlia needs |
 | `devkit.py run IMAGE` | Run Dahlia and restart it whenever you save a source file |
-| `devkit.py test` | 133 automated checks with real key presses, in an off-screen display |
+| `devkit.py test` | 137 automated checks with real key presses, in an off-screen display |
 | `devkit.py gallery` | Make `test-gallery/`: tricky test images (huge, tiny, rotated, broken…) |
 | `devkit.py formats` | One sample of every supported format (`--from PHOTO` to use your own) |
 | `devkit.py scenes [SCENE…]` | Render scenes off-screen: checks each loop is seamless and moves, saves frames (`--sheet FILE` makes a labelled contact sheet, `--cols N` tiles across) |
@@ -730,7 +761,8 @@ dahlia/previews.py      the picture saved inside Krita, Affinity, Sketch… file
 dahlia/office.py        CorelDRAW, Visio, EMF… through LibreOffice
 dahlia/jpegtools.py     lossless JPEG rotation
 dahlia/trash.py         undo for Move to Trash
-dahlia/settings.py      settings, stars and recent images
+dahlia/settings.py      settings, stars, categories and recent images
+dahlia/phone.py         Send Starred to Phone
 dahlia/dialogs.py       Properties, Settings, About
 dahlia/fluidity.py      Fluidity scenes, settings and the live preview
 dahlia/studio.py        Fluidity Studio

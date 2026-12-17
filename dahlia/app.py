@@ -3,6 +3,7 @@
 import os
 import signal
 import sys
+import threading
 
 import gi
 
@@ -11,8 +12,9 @@ gi.require_version("Gdk", "4.0")
 from gi.repository import Gdk, Gio, GLib, Gtk  # noqa: E402
 
 from . import APP_ID, APP_NAME, DATA_DIR, PACKAGE_DIR, VERSION  # noqa: E402
+from . import phone  # noqa: E402
 from .dialogs import SettingsWindow  # noqa: E402
-from .settings import OpenImages, PinnedImages, RecentImages, Settings  # noqa: E402
+from .settings import Categories, OpenImages, PinnedImages, RecentImages, Settings  # noqa: E402
 from .shortcuts import Shortcuts, apply_accels  # noqa: E402
 from .window import DahliaWindow, save_widget_png  # noqa: E402
 
@@ -30,6 +32,7 @@ OPTIONS = [
     ("pin", "p", "Pin FILEs as Important (doesn't open them)"),
     ("unpin", "u", "Unpin FILEs"),
     ("list-pinned", "", "Print the pinned images, newest first"),
+    ("send-starred", "", "Copy your starred images into FOLDER/Dahlia Starred, for the phone app"),
     ("list-recent", "", "Print the most-viewed images"),
     ("version", "v", "Print the version"),
 ]
@@ -52,15 +55,18 @@ class DahliaApp(Gtk.Application):
         self.settings.connect(lambda key: key == "recent_limit"
                               and self.recent.set_limit(self.settings[key]))
         self.pins = PinnedImages()
+        self.categories = Categories()
         self.open_images = OpenImages()
         self.settings_window = None
+        self._sending = False
         self.set_option_context_parameter_string("[FILE or FOLDER…]")
         self.set_option_context_summary(
             f"{APP_NAME} — a minimalist image viewer.\n\n"
             "  dahlia photo.jpg            open an image (and its folder)\n"
             "  dahlia ~/Pictures           open the first image in a folder\n"
             "  dahlia -n a.jpg             open in a new window\n"
-            "  dahlia --pin a.jpg          pin as Important without opening")
+            "  dahlia --pin a.jpg          pin as Important without opening\n"
+            "  dahlia --send-starred DIR   copy your starred images to DIR/Dahlia Starred")
         for name, short, text in OPTIONS:
             self.add_main_option(name, ord(short) if short else 0, GLib.OptionFlags.NONE,
                                  GLib.OptionArg.NONE, text, None)
@@ -87,7 +93,8 @@ class DahliaApp(Gtk.Application):
                          ("fluidity", lambda: self._settings("fluidity")),
                          ("studio", lambda: self.open_studio()),
                          ("new-window", self._new_window_from_active),
-                         ("starred-slideshow", self._starred_slideshow)):
+                         ("starred-slideshow", self._starred_slideshow),
+                         ("send-to-phone", lambda: self.send_to_phone())):
             action = Gio.SimpleAction.new(name, None)
             action.connect("activate", lambda *_a, fn=fn: fn())
             self.add_action(action)
@@ -151,6 +158,88 @@ class DahliaApp(Gtk.Application):
             win.fullscreen()
             GLib.idle_add(lambda: win.start_slideshow() and False)
 
+    # ---------------------------------------------------- send to phone
+
+    def send_to_phone(self, parent=None):
+        """Pick a folder (a phone plugged in by USB shows up in the picker),
+        then copy the starred images into its Dahlia Starred folder."""
+        parent = parent or self.window
+        if self._sending:
+            self._phone_status("Still sending your starred images…")
+            return
+        if not self.pins.list() and not any(self.categories.images(n)
+                                            for n in self.categories.names()
+                                            if self.categories.on_phone(n)):
+            self._phone_status("Nothing to send yet: star an image (S) or put it in a "
+                               "category (Ctrl+1…)", 3000)
+            return
+        dialog = Gtk.FileDialog(title="Send Starred to Phone", accept_label="Send Here",
+                                modal=True)
+        last = self.settings["phone_folder"]
+        start = Gio.File.new_for_uri(last) if last else Gio.File.new_for_path(
+            GLib.get_user_special_dir(GLib.UserDirectory.DIRECTORY_PICTURES)
+            or GLib.get_home_dir())
+        if start.get_basename() == phone.FOLDER and start.get_parent() is not None:
+            start = start.get_parent()
+        if start.query_exists(None):
+            dialog.set_initial_folder(start)
+
+        def chosen(dialog, res):
+            try:
+                folder = dialog.select_folder_finish(res)
+            except GLib.Error:
+                return                                    # cancelled
+            self.send_starred(folder)
+
+        dialog.select_folder(parent, None, chosen)
+
+    def send_starred(self, folder):
+        """Copy the starred images into FOLDER/Dahlia Starred in the background."""
+        if self._sending:
+            return
+        self._sending = True
+        self.settings["phone_folder"] = folder.get_uri()
+        self._phone_status("Sending your starred images…", 60000)
+
+        def progress(done, total):
+            GLib.idle_add(lambda: self._phone_status(
+                f"Sending your starred images… {done} of {total}", 60000) and False)
+
+        sets = phone.collect(self.pins, self.categories)
+
+        def work():
+            try:
+                result, error = phone.send(sets, folder, progress), None
+            except GLib.Error as e:
+                result, error = None, e.message
+            GLib.idle_add(lambda: self._sent(result, error) and False)
+
+        threading.Thread(target=work, daemon=True).start()
+
+    def _sent(self, result, error):
+        self._sending = False
+        if error is not None:
+            self._phone_status(f"Couldn't send to the phone: {error}", 5000)
+            return
+        text = phone.summary(result)
+        if result["failed"]:
+            name, message = result["failed"][0]
+            text += f". {name}: {message}"
+        folder = result["folder"]
+        self._phone_status(text, 6000, show=folder)
+
+    def _phone_status(self, text, ms=2500, show=None):
+        """Tell the window (and Settings ▸ Pinned & Recent, if open) how it went."""
+        win = self.window
+        if win is not None:
+            action = None
+            if show is not None:
+                def action():
+                    Gtk.FileLauncher.new(show).launch(win, None, None)
+            win.show_toast(text, ms, action=action, action_label="Show Folder")
+        if self.settings_window is not None:
+            self.settings_window.set_phone_status(text)
+
     def _on_close(self, win):
         if win in self.windows:
             self.windows.remove(win)
@@ -211,6 +300,21 @@ class DahliaApp(Gtk.Application):
                 self.pins.set(path, pinned)
                 cmdline.print_literal(f"{'Pinned' if pinned else 'Unpinned'}: {path}\n")
             return 0 if paths else 1
+
+        if opts.contains("send-starred"):
+            if len(paths) != 1 or not os.path.isdir(paths[0]):
+                cmdline.printerr_literal("dahlia: --send-starred needs one folder\n")
+                return 1
+            try:
+                result = phone.send(phone.collect(self.pins, self.categories),
+                                    Gio.File.new_for_path(paths[0]))
+            except GLib.Error as e:
+                cmdline.printerr_literal(f"dahlia: {e.message}\n")
+                return 1
+            cmdline.print_literal(phone.summary(result) + "\n")
+            for name, message in result["failed"]:
+                cmdline.printerr_literal(f"  {name}: {message}\n")
+            return 1 if result["failed"] else 0
 
         if opts.contains("starred"):
             win = self._target_window(new=opts.contains("new-window"))

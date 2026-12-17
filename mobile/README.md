@@ -5,8 +5,12 @@ app, made for a touch screen. Built with Flutter, so one set of code runs on bot
 
 ## What it does
 
-- **Home** shows your starred pictures along the top (with a slideshow of them), then every album
-  on the phone, fullest first. Pull down to refresh. New pictures appear on their own.
+- **Home** shows your starred pictures along the top (with a slideshow of them), then your
+  categories, then every album on the phone, fullest first. Pull down to refresh. New pictures
+  appear on their own.
+- **Categories** are your own groups of pictures: Family, Memes and Sexy to begin with, and any
+  you add with **+**. A picture can be in several. **Manage** renames, reorders (drag) and removes
+  them; removing one leaves its pictures on the phone.
 - **An album** is a grid of its pictures. The grid button cycles from 2 to 5 pictures a row; ▶
   starts a slideshow.
 - **The viewer** works like this:
@@ -18,7 +22,9 @@ app, made for a touch screen. Built with Flutter, so one set of code runs on bot
   | Bring back the controls | Tap. They fade after a few seconds, with the phone's own bars. |
   | Star the picture | ☆, top right |
 
-  The dock along the bottom has **Share**, **Rotate**, **Info**, **Delete** and **Slideshow**.
+  The dock along the bottom has **Share**, **Rotate**, **Categories**, **Info**, **Delete** and
+  **Slideshow**. Categories ticks the picture's categories, or makes a new one; the button lights
+  up when the picture is in any.
   Rotate turns the picture on screen only; the file isn't changed. Info shows the size, the
   date and where the picture is kept. Delete asks first, and your phone may ask as well. Tap
   the picture to stop a slideshow.
@@ -26,7 +32,24 @@ app, made for a touch screen. Built with Flutter, so one set of code runs on bot
   - newest or oldest first
   - the info overlay
   - slideshow speed, and whether it starts again after the last picture
+  - your categories
+  - using what Dahlia on your computer sends
   - asking before deleting
+
+## Your stars and categories from the computer
+
+On the computer, **File ▸ Send Starred to Phone…** copies your starred pictures into an album
+named **Dahlia Starred**, and each category into its own (**Dahlia Memes**…). Choose the phone
+in the folder picker while it's plugged in by USB, or a folder that syncs to it.
+
+When the phone app opens, it stars what's in Dahlia Starred and files the rest under their
+categories, adding any category it doesn't have yet. Those albums then stay out of the Albums
+list, so nothing shows twice. Send again from the computer to bring the phone up to date:
+pictures you unstarred there are unstarred here too. A change you make on the phone to one of
+them stays. Turn off **Settings ▸ Use what Dahlia sends** to leave those albums as plain albums.
+
+On an iPhone, the pictures have to be saved into albums with those names (Photos ▸ New Album),
+because iOS doesn't let apps see folders.
 
 Your pictures stay on the phone. Dahlia only reads them, and only after you allow it.
 
@@ -66,12 +89,15 @@ every 7 days. A paid developer account removes that limit.
 
 ```
 lib/main.dart           the app and its dark, gold theme
-lib/home.dart           starred pictures and albums
+lib/home.dart           starred pictures, categories and albums
+lib/categories.dart     the category sheet, the Categories page and the name box
 lib/album.dart          an album's grid
 lib/viewer.dart         the viewer: swipe, zoom, dock, info, slideshow
-lib/library.dart        albums, paged picture lists, thumbnails (photo_manager)
+lib/library.dart        albums, the computer's albums, paged picture lists, thumbnails
+                        (photo_manager)
 lib/settings_page.dart  settings
-lib/store.dart          settings and stars, kept with shared_preferences
+lib/store.dart          settings, stars and categories, kept with shared_preferences, and
+                        how they follow the albums the computer sends
 assets/icon.png         the app icon (white and gold, as on the desktop)
 ```
 

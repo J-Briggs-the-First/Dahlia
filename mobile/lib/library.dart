@@ -49,6 +49,33 @@ Future<List<Album>> loadAlbums(SortOrder order) async {
   return albums;
 }
 
+/// The albums "Send Starred to Phone" on the desktop fills: Dahlia Starred,
+/// and one per category (Dahlia Memes…).
+const desktopStarred = 'Dahlia Starred';
+const desktopPrefix = 'Dahlia ';
+
+bool isDesktopAlbum(String name) => name.startsWith(desktopPrefix) && name.length > desktopPrefix.length;
+
+/// The desktop's albums on this phone, {name: asset ids, newest first} (the
+/// desktop dates each copy by when it was starred or filed); null when the
+/// phone has none of them.
+Future<Map<String, List<String>>?> desktopAlbums() async {
+  final paths = await PhotoManager.getAssetPathList(
+    type: RequestType.image,
+    filterOption: FilterOptionGroup(
+      orders: [const OrderOption(type: OrderOptionType.updateDate, asc: false)],
+    ),
+  );
+  Map<String, List<String>>? albums;
+  for (final path in paths) {
+    if (path.isAll || !isDesktopAlbum(path.name)) continue;
+    final count = await path.assetCountAsync;
+    final list = await path.getAssetListRange(start: 0, end: count);
+    (albums ??= {}).putIfAbsent(path.name, () => []).addAll(list.map((e) => e.id));
+  }
+  return albums;
+}
+
 /// The pictures of an album, fetched a page at a time as you scroll.
 class Pictures extends ChangeNotifier {
   Pictures.album(this._path, this.count, this.title) : _ids = null;

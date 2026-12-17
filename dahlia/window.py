@@ -31,6 +31,7 @@ class DahliaWindow(Gtk.ApplicationWindow):
         self.settings = settings
         self.recent = recent
         self.pins = pins
+        self.categories = app.categories
         self.shortcuts = app.shortcuts
         # submenus filled in as things change (the menu bar is rebuilt
         # around them when a shortcut changes)
@@ -38,6 +39,9 @@ class DahliaWindow(Gtk.ApplicationWindow):
         self.pinned_menu = Gio.Menu()
         self.curated_menu = Gio.Menu()
         self.convert_menu = Gio.Menu()
+        self.categories_menu = Gio.Menu()      # tick the current image's categories
+        self.categories_go_menu = Gio.Menu()   # open one to look through it
+        self._category_actions = []
         self._tips = []            # (widget, text, action): tooltips that name a key
 
         self.loader = ImageLoader()
@@ -69,6 +73,8 @@ class DahliaWindow(Gtk.ApplicationWindow):
         self._refresh_recent_menu()
         self._refresh_pinned_menu()
         self._refresh_curated_menu()
+        self._refresh_categories()
+        self.categories.connect(self._on_categories_changed)
         recent.connect(self._refresh_recent_menu)
         recent.connect(self._refresh_curated_menu)      # views change what's most used
         pins.connect(self._on_pins_changed)
@@ -412,7 +418,8 @@ class DahliaWindow(Gtk.ApplicationWindow):
     def _menubar_model(self):
         return menus.build_menubar(self.shortcuts, {
             "RECENT": self.recent_menu, "PINNED": self.pinned_menu,
-            "CURATED": self.curated_menu, "CONVERT": self.convert_menu})
+            "CURATED": self.curated_menu, "CONVERT": self.convert_menu,
+            "CATEGORIES": self.categories_menu, "CATEGORIES_GO": self.categories_go_menu})
 
     def _tip_text(self, text, action):
         key = self.shortcuts.first(action)
@@ -440,7 +447,7 @@ class DahliaWindow(Gtk.ApplicationWindow):
         return menus.context_menu(self.shortcuts, path,
                                   image_format=self.image.format_name if has else None,
                                   starred=path is not None and path in self.pins,
-                                  recent=self.recent_menu)
+                                  recent=self.recent_menu, categories=self.categories_menu)
 
     def show_context_menu(self, x=None, y=None):
         """At the pointer (or, from the keyboard, the middle of the picture)."""
@@ -506,6 +513,7 @@ class DahliaWindow(Gtk.ApplicationWindow):
             return f"Couldn’t rename it: {e.strerror or e}"
         self.loader.invalidate(path)
         self.pins.rename(path, new)
+        self.categories.rename(path, new)
         self.recent.rename(path, new)
         if path in self.files:
             self.files[self.files.index(path)] = new
@@ -559,6 +567,7 @@ class DahliaWindow(Gtk.ApplicationWindow):
         self.recent.disconnect(self._refresh_recent_menu)
         self.recent.disconnect(self._refresh_curated_menu)
         self.pins.disconnect(self._on_pins_changed)
+        self.categories.disconnect(self._on_categories_changed)
         self.settings.disconnect(self._on_setting_changed)
         self.shortcuts.disconnect(self._on_shortcuts_changed)
         for source in (self._hide_source, self._slideshow_source, self._toast_source,
@@ -693,6 +702,93 @@ class DahliaWindow(Gtk.ApplicationWindow):
         together.append("Show All Starred", "win.show-starred")
         together.append("Slideshow of Starred", "app.starred-slideshow")
         menu.append_section(None, together)
+
+    # ============================================================ categories
+
+    def _on_categories_changed(self):
+        self._refresh_categories()
+        self._update_info_panel()
+        self._write_state()
+
+    def _refresh_categories(self):
+        """One ticked item per category (win.category-1, -2…, whose keys are
+        Ctrl+1 to 9), and the Go ▸ Categories list to look through them."""
+        names = self.categories.names()
+        for name in self._category_actions[len(names):]:
+            self.remove_action(name)
+        del self._category_actions[len(names):]
+        while len(self._category_actions) < len(names):
+            n = len(self._category_actions) + 1
+            action = Gio.SimpleAction.new_stateful(f"category-{n}", None,
+                                                   GLib.Variant.new_boolean(False))
+            action.connect("activate", lambda _a, _p, n=n: self.toggle_category(n - 1))
+            self.add_action(action)
+            self._category_actions.append(f"category-{n}")
+        self._update_category_states()
+
+        menu = self.categories_menu
+        menu.remove_all()
+        ticks = Gio.Menu()
+        for n, name in enumerate(names, 1):
+            ticks.append_item(menus.item(name.replace("_", "__"), f"win.category-{n}",
+                                         self.shortcuts))
+        if names:
+            menu.append_section(None, ticks)
+        more = Gio.Menu()
+        more.append("_New Category…", "win.new-category")
+        more.append("_Manage Categories…", "win.manage-categories")
+        menu.append_section(None, more)
+
+        go = self.categories_go_menu
+        go.remove_all()
+        section = Gio.Menu()
+        for name in names:
+            count = self.categories.count(name)
+            item = Gio.MenuItem.new(f"{name.replace('_', '__')}  ({count})", None)
+            item.set_action_and_target_value("win.show-category", GLib.Variant.new_string(name))
+            section.append_item(item)
+        if names:
+            go.append_section(None, section)
+        manage = Gio.Menu()
+        manage.append("_Manage Categories…", "win.manage-categories")
+        go.append_section(None, manage)
+
+    def _update_category_states(self):
+        path = self.current_path
+        names = self.categories.names()
+        for n, action_name in enumerate(self._category_actions):
+            action = self.lookup_action(action_name)
+            on = path is not None and n < len(names) and self.categories.has(path, names[n])
+            action.set_state(GLib.Variant.new_boolean(on))
+            action.set_enabled(path is not None)
+
+    def toggle_category(self, index):
+        """Put the image shown in the INDEXth category, or take it out."""
+        path = self.current_path
+        names = self.categories.names()
+        if path is None or not 0 <= index < len(names):
+            return
+        name = names[index]
+        on = self.categories.toggle(path, name)
+        self.show_toast(f"Added to {name}" if on else f"Taken out of {name}", 1400)
+
+    def new_category(self):
+        """Name a new category; the image shown goes straight into it."""
+        from .dialogs import CategoryNameWindow
+        path = self.current_path
+
+        def made(name):
+            why = self.categories.add_category(name)
+            if why is None and path is not None:
+                self.categories.set(path, name.strip(), True)
+                self.show_toast(f"Added to {name.strip()}", 1400)
+            return why
+
+        CategoryNameWindow(self, made).present()
+
+    def show_category(self, name):
+        """Look through every image in category NAME, newest first."""
+        self.open_collection(self.categories.images(name), name)
 
     # ====================================================== curated images
 
@@ -844,6 +940,8 @@ class DahliaWindow(Gtk.ApplicationWindow):
             "curated-grid": lambda: self.open_curated(grid=True),
             "curated-slideshow": lambda: self.open_curated(slideshow=True),
             "manage-curated": self.manage_curated,
+            "new-category": self.new_category,
+            "manage-categories": lambda: self.get_application()._settings("categories"),
             "grid": self.toggle_grid,
             "copy": self.on_copy, "copy-path": self.on_copy_path,
             "rotate-left": lambda: self.transform("ccw"),
@@ -883,6 +981,9 @@ class DahliaWindow(Gtk.ApplicationWindow):
         open_recent = Gio.SimpleAction.new("open-path", GLib.VariantType.new("s"))
         open_recent.connect("activate", self._on_open_recent)
         self.add_action(open_recent)
+        show_category = Gio.SimpleAction.new("show-category", GLib.VariantType.new("s"))
+        show_category.connect("activate", lambda _a, p: self.show_category(p.get_string()))
+        self.add_action(show_category)
         open_curated = Gio.SimpleAction.new("open-curated", GLib.VariantType.new("s"))
         open_curated.connect("activate", self._on_open_curated)
         self.add_action(open_curated)
@@ -933,6 +1034,7 @@ class DahliaWindow(Gtk.ApplicationWindow):
             self._convert_format = fmt
             menus.convert_menu(self.convert_menu, fmt)
         self._update_star()
+        self._update_category_states()
 
         if current:
             name = os.path.basename(current)
@@ -967,8 +1069,9 @@ class DahliaWindow(Gtk.ApplicationWindow):
                 pb = self.edited
                 w, h = (pb.get_width(), pb.get_height()) if pb else (image.width, image.height)
             position = (self.index + 1, len(self.files)) if len(self.files) > 1 else None
-            self.info_panel.show_info(image_info(
-                path, w, h, position, self.recent.count(path), path in self.pins))
+            info = image_info(path, w, h, position, self.recent.count(path), path in self.pins)
+            info["categories"] = " · ".join(self.categories.of(path)) or None
+            self.info_panel.show_info(info)
         self.info_panel.set_reveal_child(show)
 
     def _update_info(self):
@@ -1669,6 +1772,8 @@ class DahliaWindow(Gtk.ApplicationWindow):
             "settings_open": getattr(self.get_application(), "settings_window", None) is not None,
             "pinned": self.current_path is not None and self.current_path in self.pins,
             "pins": self.pins.list(),
+            "categories": self.categories.of(self.current_path) if self.current_path else [],
+            "category_names": self.categories.names(),
             "info_visible": self.info_panel.get_reveal_child(),
             "info_lines": self.info_panel.lines() if self.info_panel.get_reveal_child() else [],
             "curated_menu": self._curated_menu_items(),

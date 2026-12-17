@@ -1374,12 +1374,12 @@ def _check_image_menu(check, image):
         # Convert To (below the row of buttons, Open With… and Copy Path…);
         # its submenu opens beside it
         mx, my, mw, mh = menus[-1]
-        h.glide(mx + 100, my + 250)
+        h.glide(mx + 100, my + 291)
         time.sleep(0.9)
         subs = [m for m in h.popups() if m[0] > mx + mw / 2]
         if subs:
             sx, sy, _sw, _sh = subs[-1]
-            h.glide(sx + 100, sy + 50, start=(mx + 100, my + 250))
+            h.glide(sx + 100, sy + 50, start=(mx + 100, my + 291))
             time.sleep(0.4)
             h.mouse("click", "1")
         converted = os.path.join(folder, "photo.jpg")
@@ -1430,7 +1430,7 @@ def _check_image_menu(check, image):
         h.mouse("click", "3")
         h.wait_for(lambda s: s["menu_open"], 3, "right-click menu")
         mx, my, _mw, _mh = h.popups()[-1]
-        h.glide(mx + 100, my + 392)                      # Animate on the Desktop
+        h.glide(mx + 100, my + 433)                      # Animate on the Desktop
         time.sleep(0.3)
         h.mouse("click", "1")
         s = h.wait_for(lambda s: s["settings_open"], 5, "Settings ▸ Fluidity")
@@ -2100,6 +2100,55 @@ def _check_curated(check):
     shutil.rmtree(tmp, ignore_errors=True)
 
 
+def _check_categories(check):
+    """Categories: Ctrl+1… put the picture in a category and take it out, the
+    info overlay names them, and Send to Phone gives each its own album (but
+    not the ones kept off the phone)."""
+    from PIL import Image
+    folder = tempfile.mkdtemp(prefix="dahlia-cats-")
+    for i in range(3):
+        Image.new("RGB", (320, 200), (80 * i, 90, 160)).save(os.path.join(folder, f"pic{i}.png"))
+    first = os.path.join(folder, "pic0.png")
+    with Headless(first) as h:
+        s = h.wait_for(lambda s: s["loaded"] == first, 5, "first picture")
+        check("a first list of categories to start with",
+              s.get("category_names") == ["Family", "Memes", "Sexy"], str(s.get("category_names")))
+        h.key("ctrl+1")
+        h.key("ctrl+2")
+        s = h.wait_for(lambda s: len(s.get("categories", [])) == 2, 3, "Ctrl+1 and Ctrl+2")
+        h.key("ctrl+1")
+        s = h.wait_for(lambda s: s.get("categories") == ["Memes"], 3, "Ctrl+1 again")
+        check("Ctrl+1, 2… put the picture in a category, and again takes it out",
+              s.get("categories") == ["Memes"], str(s.get("categories")))
+        h.key("i")
+        s = h.wait_for(lambda s: s.get("info_visible"), 3, "the info overlay")
+        check("the info overlay names its categories", "Memes" in s.get("info_lines", []),
+              str(s.get("info_lines")))
+        h.key("Right")
+        h.wait_for(lambda s: s["path"].endswith("pic1.png"), 3, "next picture")
+        h.key("ctrl+3")
+        h.wait_for(lambda s: s.get("categories") == ["Sexy"], 3, "Ctrl+3")
+        out = tempfile.mkdtemp(prefix="dahlia-phone-")
+        r = h.cli("--send-starred", out)
+        albums = sorted(os.listdir(out))
+        check("Send to Phone: each category gets its own album",
+              albums == ["Dahlia Memes", "Dahlia Sexy", "Dahlia Starred"]
+              and "pic0.png" in os.listdir(os.path.join(out, "Dahlia Memes")),
+              f"{albums} {r.stdout.strip()}")
+        state = os.path.join(h.state_home, "dahlia")
+        sys.path.insert(0, ROOT)
+        from dahlia import phone
+        from dahlia.settings import Categories, PinnedImages
+        from gi.repository import Gio
+        cats = Categories(os.path.join(state, "categories.json"))
+        cats.set_on_phone("Sexy", False)
+        phone.send(phone.collect(PinnedImages(os.path.join(state, "pins.json")), cats),
+                   Gio.File.new_for_path(out))
+        albums = sorted(os.listdir(out))
+    check("a category kept off the phone is taken off it the next time",
+          albums == ["Dahlia Memes", "Dahlia Starred"], str(albums))
+
+
 def cmd_test(_args):
     gallery = os.path.join(tempfile.mkdtemp(prefix="dahlia-gallery-"), "gallery")
     with open(os.devnull, "w") as quiet:
@@ -2475,6 +2524,7 @@ def cmd_test(_args):
     _check_info_overlay(check)
     _check_explorer(check)
     _check_shortcuts(check)
+    _check_categories(check)
     _check_app_icon(check)
     _check_fluidity(check, files[0])
     _check_studio(check)

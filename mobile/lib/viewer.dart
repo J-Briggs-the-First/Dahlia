@@ -8,6 +8,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:photo_manager/photo_manager.dart';
 import 'package:share_plus/share_plus.dart';
 
+import 'categories.dart';
 import 'library.dart';
 import 'store.dart';
 
@@ -135,6 +136,15 @@ class _ViewerState extends State<Viewer> {
     setState(() {});
   }
 
+  Future<void> _categories() async {
+    final entity = _current;
+    if (entity == null) return;
+    _hide?.cancel();
+    await showCategorySheet(context, entity.id);
+    if (mounted) setState(() {});
+    _scheduleHide();
+  }
+
   void _rotate() {
     final entity = _current;
     if (entity == null) return;
@@ -231,7 +241,10 @@ class _ViewerState extends State<Viewer> {
             Positioned(
               left: 14,
               bottom: padding.bottom + (_chrome ? 96 : 18),
-              child: IgnorePointer(child: _InfoCard(entity: entity, album: pictures.title)),
+              child: IgnorePointer(child: _InfoCard(
+                  entity: entity,
+                  album: pictures.title,
+                  categories: store.categoriesOf(entity.id))),
             ),
           // top: back, name, position, star
           _Fade(
@@ -288,6 +301,8 @@ class _ViewerState extends State<Viewer> {
               child: _Dock(children: [
                 _DockButton(Icons.ios_share, 'Share', _share),
                 _DockButton(Icons.rotate_right, 'Rotate', _rotate),
+                _DockButton(Icons.sell_outlined, 'Categories', _categories,
+                    on: entity != null && store.categoriesOf(entity.id).isNotEmpty),
                 _DockButton(Icons.info_outline, 'Info', _toggleInfo, on: store.infoOverlay),
                 _DockButton(Icons.delete_outline, 'Delete', _delete),
                 _PlayButton(playing: _slideshow != null, onPressed: _toggleSlideshow),
@@ -409,9 +424,10 @@ class _PicturePageState extends State<_PicturePage> with SingleTickerProviderSta
 }
 
 class _InfoCard extends StatelessWidget {
-  const _InfoCard({required this.entity, required this.album});
+  const _InfoCard({required this.entity, required this.album, this.categories = const []});
   final AssetEntity entity;
   final String album;
+  final List<String> categories;
 
   @override
   Widget build(BuildContext context) {
@@ -425,6 +441,7 @@ class _InfoCard extends StatelessWidget {
       '${size.width.round()} × ${size.height.round()}  ·  ${mp.toStringAsFixed(1)} MP',
       when,
       if ((entity.relativePath ?? '').isNotEmpty) entity.relativePath! else album,
+      if (categories.isNotEmpty) categories.join('  ·  '),
     ];
     return Container(
       constraints: const BoxConstraints(maxWidth: 300),

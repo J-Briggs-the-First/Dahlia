@@ -66,8 +66,14 @@ COMMANDS = [
     ("Collections", [
         ("win.show-starred", "Show all starred", []),
         ("app.starred-slideshow", "Slideshow of starred", []),
+        ("app.send-to-phone", "Send starred to phone", []),
         ("win.show-curated", "View curated", []),
         ("win.manage-curated", "Manage curated", []),
+    ]),
+    ("Categories", [
+        *[(f"win.category-{n}", f"Category {n} (in or out)", [f"<Ctrl>{n}"]) for n in range(1, 10)],
+        ("win.new-category", "New category", []),
+        ("win.manage-categories", "Manage categories", []),
     ]),
     ("Dahlia", [
         ("app.settings", "Settings", ["<Ctrl>comma"]),

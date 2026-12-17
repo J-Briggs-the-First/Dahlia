@@ -100,6 +100,7 @@ class Settings:
         "remember_recent": True,
         "multiple_windows": False,   # opening an image from Files / the terminal gets a new window
         "order": "name",             # name | newest | oldest
+        "phone_folder": "",          # where Send Starred to Phone last went (a URI)
         "recent_limit": 50,          # how many viewed images Most viewed remembers
         "info_overlay": False,       # I: camera settings, size and file over the picture
         "app_icon": "white-gold",    # the icon's colours (dahlia/icons.py)
@@ -390,6 +391,169 @@ class PinnedImages:
         try:
             _save(self.path, {"images": {p: dict(self._meta.get(p, {}), pinned_at=t)
                                          for p, t in self._items.items()}})
+        except OSError:
+            pass
+        for fn in list(self._listeners):
+            fn()
+
+
+class Categories:
+    """Your own groups of pictures: Memes, Family, and so on. A picture can be
+    in several. Kept in ~/.local/state/dahlia/categories.json as
+    {"categories": [{"name", "phone"}], "images": {path: {name: added_at}}},
+    in the order you list them. "phone": False keeps a category off the phone
+    when you Send Starred to Phone."""
+
+    STARTERS = ("Family", "Memes", "Sexy")     # a first list, yours to change
+    RESERVED = ("starred",)                    # (the phone's Dahlia Starred album)
+
+    def __init__(self, path=None):
+        self.path = path or os.path.join(STATE_DIR, "categories.json")
+        data = _load(self.path)
+        self._cats = []            # [{"name", "phone"}]
+        for c in data.get("categories", []) if os.path.exists(self.path) else \
+                [{"name": n} for n in self.STARTERS]:
+            if isinstance(c, dict) and isinstance(c.get("name"), str) \
+                    and self.valid(c["name"], [x["name"] for x in self._cats]) is None:
+                self._cats.append({"name": c["name"].strip(), "phone": c.get("phone") is not False})
+        names = {c["name"] for c in self._cats}
+        self._images = {}          # path -> {name: added_at}
+        for p, v in data.get("images", {}).items():
+            if isinstance(v, dict):
+                kept = {n: float(t) for n, t in v.items()
+                        if n in names and isinstance(t, (int, float))}
+                if kept:
+                    self._images[p] = kept
+        self._listeners = []
+
+    # ---------------------------------------------------------- the list
+
+    def names(self):
+        return [c["name"] for c in self._cats]
+
+    def __len__(self):
+        return len(self._cats)
+
+    @classmethod
+    def valid(cls, name, existing, besides=None):
+        """None when NAME can be a new category, else why not."""
+        name = (name or "").strip()
+        if not name:
+            return "Give it a name"
+        if len(name) > 40:
+            return "That's too long (40 letters at most)"
+        if "/" in name or "\\" in name:
+            return "A name can't have / in it"
+        if name.casefold() in cls.RESERVED:
+            return f"“{name}” is kept for your stars"
+        taken = {n.casefold() for n in existing if n != besides}
+        if name.casefold() in taken:
+            return f"There's already a category called {name}"
+        return None
+
+    def add_category(self, name):
+        """Add NAME to the end of the list; returns why not, or None."""
+        why = self.valid(name, self.names())
+        if why is None:
+            self._cats.append({"name": name.strip(), "phone": True})
+            self._changed()
+        return why
+
+    def rename_category(self, old, new):
+        why = self.valid(new, self.names(), besides=old)
+        if why is not None or old == new.strip():
+            return why
+        new = new.strip()
+        for c in self._cats:
+            if c["name"] == old:
+                c["name"] = new
+        for cats in self._images.values():
+            if old in cats:
+                cats[new] = cats.pop(old)
+        self._changed()
+        return None
+
+    def remove_category(self, name):
+        """Take the category away (the pictures themselves stay)."""
+        self._cats = [c for c in self._cats if c["name"] != name]
+        for p in list(self._images):
+            self._images[p].pop(name, None)
+            if not self._images[p]:
+                del self._images[p]
+        self._changed()
+
+    def move_category(self, name, step):
+        """Move NAME up (-1) or down (+1) the list."""
+        i = self.names().index(name)
+        j = max(0, min(len(self._cats) - 1, i + step))
+        if i != j:
+            self._cats.insert(j, self._cats.pop(i))
+            self._changed()
+
+    def on_phone(self, name):
+        return any(c["name"] == name and c["phone"] for c in self._cats)
+
+    def set_on_phone(self, name, on):
+        for c in self._cats:
+            if c["name"] == name and c["phone"] != bool(on):
+                c["phone"] = bool(on)
+                self._changed()
+
+    # ---------------------------------------------------------- pictures
+
+    def of(self, path):
+        """The categories PATH is in, in list order."""
+        cats = self._images.get(path, {})
+        return [n for n in self.names() if n in cats]
+
+    def has(self, path, name):
+        return name in self._images.get(path, {})
+
+    def set(self, path, name, on):
+        if name not in self.names() or on == self.has(path, name):
+            return
+        if on:
+            self._images.setdefault(path, {})[name] = time.time()
+        else:
+            del self._images[path][name]
+            if not self._images[path]:
+                del self._images[path]
+        self._changed()
+
+    def toggle(self, path, name):
+        self.set(path, name, not self.has(path, name))
+        return self.has(path, name)
+
+    def added_at(self, path, name):
+        return self._images.get(path, {}).get(name, 0.0)
+
+    def images(self, name):
+        """The pictures in NAME, newest first; missing files skipped."""
+        inside = [p for p, cats in self._images.items() if name in cats]
+        inside.sort(key=lambda p: -self._images[p][name])
+        return [p for p in inside if os.path.isfile(p)]
+
+    def count(self, name):
+        return len(self.images(name))
+
+    def rename(self, old, new):
+        """A file was renamed: it stays in its categories."""
+        if old in self._images:
+            self._images[new] = self._images.pop(old)
+            self._changed()
+
+    # ---------------------------------------------------------- listeners
+
+    def connect(self, fn):
+        self._listeners.append(fn)
+
+    def disconnect(self, fn):
+        if fn in self._listeners:
+            self._listeners.remove(fn)
+
+    def _changed(self):
+        try:
+            _save(self.path, {"categories": self._cats, "images": self._images})
         except OSError:
             pass
         for fn in list(self._listeners):

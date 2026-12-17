@@ -2,6 +2,7 @@
 
 import 'package:material_ui/material_ui.dart';
 
+import 'categories.dart';
 import 'store.dart';
 
 class SettingsPage extends StatelessWidget {
@@ -61,6 +62,28 @@ class SettingsPage extends StatelessWidget {
               title: const Text('Start again after the last'),
               value: store.loop,
               onChanged: (v) => store.loop = v,
+            ),
+          ]),
+          const _Heading('Categories'),
+          _Group(children: [
+            ListTile(
+              leading: const Icon(Icons.sell_outlined, color: accent),
+              title: const Text('Your categories'),
+              subtitle: Text(store.categories.join(', ')),
+              trailing: const Icon(Icons.chevron_right_rounded),
+              onTap: () => Navigator.push(
+                  context, MaterialPageRoute(builder: (_) => const CategoriesPage())),
+            ),
+          ]),
+          const _Heading('From your computer'),
+          _Group(children: [
+            SwitchListTile(
+              title: const Text('Use what Dahlia sends'),
+              subtitle: const Text('The Dahlia Starred album is starred for you, and '
+                  'Dahlia Memes (say) filed under Memes. On your computer: '
+                  'File ▸ Send Starred to Phone.'),
+              value: store.fromDesktop,
+              onChanged: (v) => store.fromDesktop = v,
             ),
           ]),
           const _Heading('Deleting'),

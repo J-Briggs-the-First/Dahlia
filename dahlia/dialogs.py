@@ -17,6 +17,7 @@ from . import (APP_ID, APP_NAME, DEFAULT_VIEWER_MIMES, EXTENSION_UUID, PACKAGE_D
                REPO_URL, VERSION)
 from . import icons  # noqa: E402
 from . import shortcuts as SHORTCUTS  # noqa: E402
+from .settings import Categories  # noqa: E402
 
 LABEL = SHORTCUTS.LABELS.get
 
@@ -547,6 +548,51 @@ class RenameWindow(Gtk.Window):
             self.close()
 
 
+class CategoryNameWindow(Gtk.Window):
+    """A small box to name a category. DONE(name) does the work and returns
+    why not (shown under the box), or None when it worked."""
+
+    def __init__(self, parent, done, name="", title="New Category", ok_label="Add"):
+        super().__init__(transient_for=parent, modal=True, title=title,
+                         default_width=380, resizable=False)
+        self.add_css_class("dahlia-dialog")
+        _close_on_escape(self)
+        self._done = done
+        header = Gtk.HeaderBar(show_title_buttons=False)
+        cancel = Gtk.Button(label="Cancel")
+        cancel.connect("clicked", lambda *_: self.close())
+        self.ok = Gtk.Button(label=ok_label)
+        self.ok.add_css_class("suggested-action")
+        self.ok.connect("clicked", self._on_ok)
+        header.pack_start(cancel)
+        header.pack_end(self.ok)
+        self.set_titlebar(header)
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8, margin_top=18,
+                      margin_bottom=18, margin_start=18, margin_end=18)
+        self.entry = Gtk.Entry(text=name, placeholder_text="Memes, Family, Holidays…",
+                               activates_default=True)
+        self.entry.connect("changed", lambda e: self.ok.set_sensitive(bool(e.get_text().strip())))
+        self.entry.connect("activate", self._on_ok)
+        self.note = Gtk.Label(xalign=0, wrap=True)
+        self.note.add_css_class("caption")
+        box.append(self.entry)
+        box.append(self.note)
+        self.set_child(box)
+        self.set_default_widget(self.ok)
+        self.ok.set_sensitive(bool(name.strip()))
+        self.connect("map", lambda *_: GLib.idle_add(lambda: self.entry.grab_focus() and False))
+
+    def _on_ok(self, *_):
+        if not self.ok.get_sensitive():
+            return
+        why = self._done(self.entry.get_text())
+        if why:
+            self.note.set_label(why)
+            self.note.add_css_class("error")
+        else:
+            self.close()
+
+
 # Keys that can't be changed: (keys, what they do). GTK accelerator syntax;
 # "mouse:" entries are plain text.
 FIXED_KEYS = [
@@ -695,7 +741,7 @@ class SettingsWindow(Gtk.Window):
     """A few settings that matter, on short pages, plus every keyboard shortcut."""
 
     PAGES = [("viewing", "Viewing"), ("windows", "Windows & Files"),
-             ("pinned", "Pinned & Recent"), ("desktop", "Desktop"),
+             ("pinned", "Pinned & Recent"), ("categories", "Categories"), ("desktop", "Desktop"),
              ("fluidity", "Fluidity"), ("shortcuts", "Keyboard Shortcuts"), ("about", "About")]
 
     def __init__(self, parent, settings, recent, pins, page="viewing"):
@@ -707,12 +753,14 @@ class SettingsWindow(Gtk.Window):
         self.recent = recent
         self.pins = pins
         self.shortcuts = getattr(parent, "shortcuts", None) or SHORTCUTS.Shortcuts(settings)
+        self.categories = getattr(parent, "categories", None) or Categories()
         self.key_capture = None
 
         self.set_titlebar(Gtk.HeaderBar())
         self.stack = Gtk.Stack(transition_type=Gtk.StackTransitionType.CROSSFADE, hexpand=True)
         builders = {"viewing": self._viewing_page, "windows": self._windows_page,
-                    "pinned": self._pinned_page, "desktop": self._desktop_page,
+                    "pinned": self._pinned_page, "categories": self._categories_page,
+                    "desktop": self._desktop_page,
                     "shortcuts": self._shortcuts_page, "about": self._about_page,
                     "fluidity": self._fluidity_page}
         for name, title in self.PAGES:
@@ -728,6 +776,7 @@ class SettingsWindow(Gtk.Window):
 
         recent.connect(self._update_recent)
         pins.connect(self._update_pins)
+        self.categories.connect(self._fill_categories)
         settings.connect(self._on_setting)
         self.connect("close-request", self._on_close)
         self.connect("map", lambda *_: GLib.idle_add(lambda: self.set_focus(None) and False))
@@ -740,6 +789,7 @@ class SettingsWindow(Gtk.Window):
     def _on_close(self, *_):
         self.recent.disconnect(self._update_recent)
         self.pins.disconnect(self._update_pins)
+        self.categories.disconnect(self._fill_categories)
         self.settings.disconnect(self._on_setting)
         self.shortcuts.disconnect(self._fill_shortcuts)
         return False
@@ -810,9 +860,28 @@ class SettingsWindow(Gtk.Window):
         self.recent_label.add_css_class("dim-label")
         self.clear_button = Gtk.Button(label="Clear")
         self.clear_button.connect("clicked", lambda *_: self.recent.clear())
+        send = Gtk.Button(label="Send to Phone…", valign=Gtk.Align.CENTER)
+        send.connect("clicked", lambda *_: Gio.Application.get_default().send_to_phone(self))
+        self.phone_status = Gtk.Label(xalign=0, wrap=True)
+        self.phone_status.add_css_class("dim-label")
+        self.phone_status.add_css_class("caption")
+        self.phone_status_row = self._row_widget(self.phone_status, Gtk.Box())
+        self.phone_status_row.set_visible(False)
         page = self._page(
             self._heading("Pinned as Important"),
             self.pins_box,
+            self._heading("On your phone"),
+            self._list(
+                self._row("Send starred images and categories to your phone",
+                          "Copies your stars into a folder named Dahlia Starred, and each "
+                          "category into its own (Dahlia Memes…): pick your phone if it's "
+                          "plugged in by USB, or a folder you sync or copy to it. Dahlia on the "
+                          "phone stars and files them for you. Send again to bring it up to "
+                          "date; what you've unstarred or taken out goes. Categories ▸ the "
+                          "phone switch keeps one off the phone.",
+                          send),
+                self.phone_status_row,
+            ),
             self._heading("Recent images"),
             self._list(
                 self._row("Remember the images I view",
@@ -972,6 +1041,109 @@ class SettingsWindow(Gtk.Window):
         return dropdown
 
     # ------------------------------------------------------------ updates
+
+    # ---------------------------------------------------------- categories
+
+    def _categories_page(self):
+        tip = Gtk.Label(
+            label="Sort your pictures into groups of your own. Ctrl+1 to Ctrl+9 put the picture "
+                  "in (or take it out of) the first nine; every category is also under "
+                  "Image ▸ Categories and in the right-click menu. Go ▸ Categories looks "
+                  "through one. A picture can be in several.",
+            wrap=True, xalign=0, margin_top=8)
+        tip.add_css_class("tip")
+        self.categories_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+        add = Gtk.Button(label="New Category…", halign=Gtk.Align.START, margin_top=10)
+        add.connect("clicked", lambda *_: CategoryNameWindow(
+            self, self.categories.add_category).present())
+        page = self._page(tip, self._heading("Your categories"), self.categories_box, add)
+        self._fill_categories()
+        return page
+
+    def _fill_categories(self):
+        box = self.categories_box
+        while (child := box.get_first_child()) is not None:
+            box.remove(child)
+        names = self.categories.names()
+        if not names:
+            hint = Gtk.Label(label="No categories yet. Make one with New Category…",
+                             xalign=0, wrap=True)
+            hint.add_css_class("dim-label")
+            box.append(self._list(self._row_widget(hint, Gtk.Box())))
+            return
+        box.append(self._list(*[self._category_row(n, name, len(names))
+                                for n, name in enumerate(names, 1)]))
+
+    def _category_row(self, n, name, total):
+        cats = self.categories
+        count = cats.count(name)
+        key = SHORTCUTS.label(self.shortcuts.first(f"win.category-{n}")) if n <= 9 else ""
+        texts = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2, valign=Gtk.Align.CENTER)
+        texts.append(Gtk.Label(label=name, xalign=0, ellipsize=Pango.EllipsizeMode.END))
+        sub = Gtk.Label(label=f"{count} {'picture' if count == 1 else 'pictures'}"
+                              + (f"  ·  {key}" if key else ""), xalign=0)
+        sub.add_css_class("dim-label")
+        sub.add_css_class("caption")
+        texts.append(sub)
+
+        controls = Gtk.Box(spacing=4, valign=Gtk.Align.CENTER)
+
+        def button(icon, tip, fn, sensitive=True):
+            b = Gtk.Button(icon_name=icon, tooltip_text=tip, sensitive=sensitive,
+                           valign=Gtk.Align.CENTER)
+            b.add_css_class("flat")
+            b.connect("clicked", lambda *_: fn())
+            controls.append(b)
+            return b
+
+        button("view-reveal-symbolic", "Look through them", lambda: self._show_category(name),
+               count > 0)
+        button("go-up-symbolic", "Move up", lambda: cats.move_category(name, -1), n > 1)
+        button("go-down-symbolic", "Move down", lambda: cats.move_category(name, 1), n < total)
+        button("document-edit-symbolic", "Rename", lambda: CategoryNameWindow(
+            self, lambda new: cats.rename_category(name, new), name=name,
+            title="Rename Category", ok_label="Rename").present())
+        phone_box = Gtk.Box(spacing=6, margin_start=8, valign=Gtk.Align.CENTER,
+                            tooltip_text="Send this category to the phone too "
+                                         "(Pinned & Recent ▸ Send to Phone)")
+        phone_box.append(Gtk.Image(icon_name="phone-symbolic"))
+        switch = Gtk.Switch(active=cats.on_phone(name), valign=Gtk.Align.CENTER)
+        switch.connect("notify::active", lambda sw, _p: cats.set_on_phone(name, sw.get_active()))
+        phone_box.append(switch)
+        controls.append(phone_box)
+        remove = button("user-trash-symbolic", "Remove the category (the pictures stay)",
+                        lambda: self._remove_category(name, count))
+        remove.set_margin_start(8)
+        return self._row_widget(texts, controls)
+
+    def _show_category(self, name):
+        win = self.get_transient_for()
+        if win is not None and hasattr(win, "show_category"):
+            win.show_category(name)
+            win.present()
+
+    def _remove_category(self, name, count):
+        if count == 0:
+            self.categories.remove_category(name)
+            return
+        dialog = Gtk.AlertDialog(
+            message=f"Remove the category {name}?",
+            detail=f"The {count} {'picture' if count == 1 else 'pictures'} in it stay where "
+                   "they are; only the category goes.",
+            buttons=["Cancel", "Remove"], cancel_button=0, default_button=0)
+
+        def answered(d, res):
+            try:
+                if d.choose_finish(res) == 1:
+                    self.categories.remove_category(name)
+            except GLib.Error:
+                pass
+
+        dialog.choose(self, None, answered)
+
+    def set_phone_status(self, text):
+        self.phone_status.set_label(text)
+        self.phone_status_row.set_visible(bool(text))
 
     def _update_pins(self):
         box = self.pins_box
