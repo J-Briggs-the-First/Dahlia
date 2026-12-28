@@ -14,6 +14,8 @@ from gi.repository import Gdk, Gio, GLib, Gtk  # noqa: E402
 from . import APP_ID, APP_NAME, DATA_DIR, PACKAGE_DIR, VERSION  # noqa: E402
 from . import phone  # noqa: E402
 from .dialogs import SettingsWindow  # noqa: E402
+from .hidden import Hidden  # noqa: E402
+from .media import MediaKeys  # noqa: E402
 from .settings import Categories, OpenImages, PinnedImages, RecentImages, Settings  # noqa: E402
 from .shortcuts import Shortcuts, apply_accels  # noqa: E402
 from .window import DahliaWindow, save_widget_png  # noqa: E402
@@ -56,6 +58,8 @@ class DahliaApp(Gtk.Application):
                               and self.recent.set_limit(self.settings[key]))
         self.pins = PinnedImages()
         self.categories = Categories()
+        self.hidden = Hidden()
+        self.media = MediaKeys(self)
         self.open_images = OpenImages()
         self.settings_window = None
         self._sending = False
@@ -100,6 +104,9 @@ class DahliaApp(Gtk.Application):
             self.add_action(action)
         apply_accels(self, self.shortcuts)
         self.shortcuts.connect(lambda: apply_accels(self, self.shortcuts))
+        # not in the shortcuts list or the menus, on purpose (see hidden.py)
+        self.set_accels_for_action("win.tuck", ["<Ctrl><Alt>h"])
+        self.set_accels_for_action("win.tucked", ["<Ctrl><Shift><Alt>h"])
 
         self._install_dev_hooks()
 
@@ -167,9 +174,9 @@ class DahliaApp(Gtk.Application):
         if self._sending:
             self._phone_status("Still sending your starred images…")
             return
-        if not self.pins.list() and not any(self.categories.images(n)
-                                            for n in self.categories.names()
-                                            if self.categories.on_phone(n)):
+        if not self.pins.list() and not len(self.hidden) and not any(
+                self.categories.images(n) for n in self.categories.names()
+                if self.categories.on_phone(n)):
             self._phone_status("Nothing to send yet: star an image (S) or put it in a "
                                "category (Ctrl+1…)", 3000)
             return
@@ -205,7 +212,7 @@ class DahliaApp(Gtk.Application):
             GLib.idle_add(lambda: self._phone_status(
                 f"Sending your starred images… {done} of {total}", 60000) and False)
 
-        sets = phone.collect(self.pins, self.categories)
+        sets = phone.collect(self.pins, self.categories, self.hidden)
 
         def work():
             try:
@@ -252,8 +259,9 @@ class DahliaApp(Gtk.Application):
         """Tell the top-bar menu which images are open (and which one is in front)."""
         front = self.window
         active = front.current_path if front is not None else None
-        paths = [w.current_path for w in self.windows if w.current_path]
-        self.open_images.publish(active, paths)
+        paths = [w.current_path for w in self.windows
+                 if w.current_path and not self.hidden.contains(w.current_path)]
+        self.open_images.publish(None if self.hidden.contains(active) else active, paths)
 
     def do_shutdown(self):
         self.open_images.clear()
@@ -306,7 +314,7 @@ class DahliaApp(Gtk.Application):
                 cmdline.printerr_literal("dahlia: --send-starred needs one folder\n")
                 return 1
             try:
-                result = phone.send(phone.collect(self.pins, self.categories),
+                result = phone.send(phone.collect(self.pins, self.categories, self.hidden),
                                     Gio.File.new_for_path(paths[0]))
             except GLib.Error as e:
                 cmdline.printerr_literal(f"dahlia: {e.message}\n")

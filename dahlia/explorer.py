@@ -22,6 +22,8 @@ import gi
 gi.require_version("Gtk", "4.0")
 gi.require_version("Gdk", "4.0")
 gi.require_version("GdkPixbuf", "2.0")
+gi.require_version("Graphene", "1.0")
+from gi.repository import Graphene  # noqa: E402
 from gi.repository import Gdk, GdkPixbuf, Gio, GLib, GObject, Gtk, Pango  # noqa: E402
 
 from .grid import make_thumbnail  # noqa: E402
@@ -167,23 +169,36 @@ def crumbs(folder, home=None):
     return out
 
 
-class _Column(Gtk.Box):
-    """A vertical box exactly WIDTH wide, whatever its children would like
-    (tiles and chips ask for room for every column they could have)."""
-    __gtype_name__ = "DahliaExplorerColumn"
+class _FixedWidth(Gtk.BoxLayout):
+    """A vertical box layout exactly WIDTH wide, whatever the children would
+    like (tiles and chips ask for room for every column they could have).
+    It has to be the layout manager: GTK never asks a box that has one for
+    its own size."""
+    __gtype_name__ = "DahliaFixedWidth"
 
     def __init__(self, width):
         super().__init__(orientation=Gtk.Orientation.VERTICAL)
         self.width = width
 
-    def set_width(self, width):
-        self.width = width
-        self.queue_resize()
-
-    def do_measure(self, orientation, for_size):
+    def do_measure(self, widget, orientation, for_size):
         if orientation == Gtk.Orientation.HORIZONTAL:
             return self.width, self.width, -1, -1
-        return Gtk.Box.do_measure(self, orientation, self.width)
+        return Gtk.BoxLayout.do_measure(self, widget, orientation, self.width)
+
+
+class _Column(Gtk.Box):
+    """The panel's contents, as wide as it has been dragged."""
+    __gtype_name__ = "DahliaExplorerColumn"
+
+    def __init__(self, width):
+        super().__init__(orientation=Gtk.Orientation.VERTICAL)
+        self.width = width
+        self._layout = _FixedWidth(width)
+        self.set_layout_manager(self._layout)
+
+    def set_width(self, width):
+        self.width = self._layout.width = width
+        self._layout.layout_changed()
 
 
 class Explorer(Gtk.Revealer):
@@ -1122,11 +1137,20 @@ class Explorer(Gtk.Revealer):
 
     # ============================================================== resize
 
-    def _on_grip_begin(self, *_):
-        self._grip_start = self.content.get_width()
+    def _pointer_x(self, grip, x, y):
+        """GRIP's point in the panel's coordinates, which stay put while the
+        grip itself moves with the edge."""
+        ok, point = grip.compute_point(self, Graphene.Point().init(x, y))
+        return point.x if ok else x
 
-    def _on_grip_update(self, _gesture, dx, _dy):
-        self.content.set_width(max(MIN_WIDTH, min(MAX_WIDTH, round(self._grip_start + dx))))
+    def _on_grip_begin(self, gesture, x, y):
+        self._grip_start = self.content.width
+        self._grip_from = self._pointer_x(gesture.get_widget(), x, y)
+
+    def _on_grip_update(self, gesture, dx, dy):
+        _ok, x, y = gesture.get_start_point()
+        moved = self._pointer_x(gesture.get_widget(), x + dx, y + dy) - self._grip_from
+        self.content.set_width(max(MIN_WIDTH, min(MAX_WIDTH, round(self._grip_start + moved))))
 
     def _on_grip_end(self, *_):
         self.settings["explorer_width"] = self.content.width

@@ -15,13 +15,16 @@ from gi.repository import Gdk, GdkPixbuf, Gio, GLib, GObject, Graphene, Gtk, Pan
 from . import APP_NAME  # noqa: E402
 from .canvas import WHEEL_STEP, ImageCanvas  # noqa: E402
 from . import curated, jpegtools, trash  # noqa: E402
-from .dialogs import PropertiesWindow, RenameWindow  # noqa: E402
+from .dialogs import PinWindow, PropertiesWindow, RenameWindow  # noqa: E402
 from .explorer import Explorer  # noqa: E402
 from .grid import FolderGrid  # noqa: E402
 from .info import InfoPanel, image_info  # noqa: E402
 from . import menus, shortcuts  # noqa: E402
 from .menus import CONVERT_FORMATS  # noqa: E402
 from .loader import ALL_EXTENSIONS, MIME_TYPES, WRITABLE_FORMATS, ImageLoader, list_images  # noqa: E402
+
+
+HIDDEN = "Hidden"             # the name of the pictures kept out of sight
 
 
 class DahliaWindow(Gtk.ApplicationWindow):
@@ -32,6 +35,8 @@ class DahliaWindow(Gtk.ApplicationWindow):
         self.recent = recent
         self.pins = pins
         self.categories = app.categories
+        self.hidden = app.hidden
+        self._before_hidden = None      # what was shown before the hidden pictures
         self.shortcuts = app.shortcuts
         # submenus filled in as things change (the menu bar is rebuilt
         # around them when a shortcut changes)
@@ -292,6 +297,7 @@ class DahliaWindow(Gtk.ApplicationWindow):
         self.play_button.add_css_class("play")
 
         center = dock(
+            cluster(self.play_button),
             cluster(
                 button("go-previous-symbolic", "win.prev", "Previous"),
                 button("go-next-symbolic", "win.next", "Next"),
@@ -311,7 +317,6 @@ class DahliaWindow(Gtk.ApplicationWindow):
                 button("view-grid-symbolic", "win.grid", "All images in the folder"),
                 button("document-properties-symbolic", "win.image-properties", "Properties"),
             ),
-            cluster(self.play_button),
         )
 
         bar = Gtk.CenterBox()
@@ -564,6 +569,9 @@ class DahliaWindow(Gtk.ApplicationWindow):
             self.explorer.on_setting_changed(key)
 
     def _on_close_request(self, *_):
+        if self.collection == HIDDEN:
+            self.hidden.lock()
+        self.get_application().media.window_closed(self)
         self.recent.disconnect(self._refresh_recent_menu)
         self.recent.disconnect(self._refresh_curated_menu)
         self.pins.disconnect(self._on_pins_changed)
@@ -760,7 +768,7 @@ class DahliaWindow(Gtk.ApplicationWindow):
             action = self.lookup_action(action_name)
             on = path is not None and n < len(names) and self.categories.has(path, names[n])
             action.set_state(GLib.Variant.new_boolean(on))
-            action.set_enabled(path is not None)
+            action.set_enabled(path is not None and not self.hidden.contains(path))
 
     def toggle_category(self, index):
         """Put the image shown in the INDEXth category, or take it out."""
@@ -961,6 +969,7 @@ class DahliaWindow(Gtk.ApplicationWindow):
             "reveal": lambda: self.set_explorer(True, focus=True),
             "fluidity-image": self.on_fluidity_image,
             "fluidity-studio": lambda: self.get_application().open_studio(inspire=self.current_path),
+            "tuck": self.hide_current, "tucked": self.show_hidden,      # (unlisted)
         }
         for name, fn in simple.items():
             action = Gio.SimpleAction.new(name, None)
@@ -1029,6 +1038,12 @@ class DahliaWindow(Gtk.ApplicationWindow):
                      "pin", "rename", "toggle-star", "fluidity-image", "fluidity-studio",
                      "reveal"):
             self._enable(name, current is not None)
+        if self.hidden.contains(current):
+            # nothing that would leave a trace elsewhere (or show where it is)
+            for name in ("show-in-folder", "open-with", "copy-path", "pin", "rename",
+                         "toggle-star", "fluidity-image", "fluidity-studio", "reveal",
+                         "wallpaper", "convert"):
+                self._enable(name, False)
         fmt = self.image.format_name if has else None
         if fmt != getattr(self, "_convert_format", 0):
             self._convert_format = fmt
@@ -1109,6 +1124,7 @@ class DahliaWindow(Gtk.ApplicationWindow):
             if not self.files:
                 self.canvas.show_message("Open an image with Ctrl+O, or drop one here")
             return
+        self._leave_hidden(restore=False)
         self.collection = None
         if os.path.isdir(path):
             folder, target = path, None
@@ -1135,6 +1151,8 @@ class DahliaWindow(Gtk.ApplicationWindow):
         if not paths:
             self.show_toast(f"No {name.lower()} images yet", 2000)
             return False
+        if name != HIDDEN:
+            self._leave_hidden(restore=False)
         self._watch_folder(None)
         self.collection = name
         self.files = paths
@@ -1179,7 +1197,7 @@ class DahliaWindow(Gtk.ApplicationWindow):
         path = self.files[index]
         self._want = path
         self._update_ui()                 # title and counter change at once
-        self.explorer.set_current(path)
+        self.explorer.set_current(None if self.hidden.contains(path) else path)
         if not self._by_slideshow:
             self.show_controls()          # the bars come up for the usual time
         self.loader.load(path, self._on_loaded)
@@ -1190,7 +1208,8 @@ class DahliaWindow(Gtk.ApplicationWindow):
         self.image = image
         self.edited = None
         by_slideshow, self._by_slideshow = self._by_slideshow, False
-        if not image.error and self.settings["remember_recent"] and not by_slideshow:
+        if (not image.error and self.settings["remember_recent"] and not by_slideshow
+                and not self.hidden.contains(image.path)):
             self.recent.record(image.path)
         if image.error:
             self.canvas.show_message(f"Can’t show “{os.path.basename(image.path)}”\n{image.error}")
@@ -1302,6 +1321,9 @@ class DahliaWindow(Gtk.ApplicationWindow):
             if self.is_fullscreen():
                 self.unfullscreen()
                 return True
+            if self.collection == HIDDEN:
+                self._leave_hidden()      # back to what was there before, locked
+                return True
             self.close()                  # this window only; others stay open
             return True
         if action is None:
@@ -1410,12 +1432,28 @@ class DahliaWindow(Gtk.ApplicationWindow):
                 self._slideshow_source = 0
         self.play_button.set_icon_name(
             "media-playback-pause-symbolic" if on else "media-playback-start-symbolic")
+        self.get_application().media.slideshow_changed(self, on)
         self._write_state()
 
     def start_slideshow(self):
         action = self.lookup_action("slideshow")
         if action.get_enabled() and not action.get_state().get_boolean():
             action.change_state(GLib.Variant.new_boolean(True))
+
+    def stop_slideshow(self):
+        action = self.lookup_action("slideshow")
+        if action.get_state().get_boolean():
+            action.change_state(GLib.Variant.new_boolean(False))
+
+    @property
+    def slideshow_running(self):
+        return bool(self._slideshow_source)
+
+    def slideshow_step(self, step):
+        """Next or previous from the media keys; the wait starts again."""
+        self.activate_action("win.next" if step > 0 else "win.prev")
+        if self._slideshow_source:
+            self._restart_slideshow()
 
     def _restart_slideshow(self):
         if self._slideshow_source:
@@ -1667,6 +1705,9 @@ class DahliaWindow(Gtk.ApplicationWindow):
         path = self.current_path
         if path is None:
             return
+        if self.hidden.contains(path):
+            self._delete_hidden(path)
+            return
         if not self.settings["confirm_trash"]:
             self._trash(path)
             return
@@ -1738,6 +1779,159 @@ class DahliaWindow(Gtk.ApplicationWindow):
         if path:
             self.get_clipboard().set_content(Gdk.ContentProvider.new_for_value(path))
             self.show_toast("Path copied")
+
+    # ======================================================= out of sight
+    # Ctrl+Alt+H moves the picture shown out of sight; Ctrl+Shift+Alt+H asks
+    # for the PIN and shows those pictures (Ctrl+Alt+H there puts one back,
+    # Delete deletes it for good, Esc leaves and locks). See hidden.py.
+
+    def hide_current(self):
+        path = self.current_path
+        if path is None:
+            return
+        if self.hidden.contains(path):
+            if self.collection == HIDDEN and self.hidden.unlocked:
+                self._put_back(path)
+            return
+        if self.hidden.has_pin():
+            self._hide(path)
+            return
+
+        def chosen(pin):
+            self.hidden.set_pin(pin)
+            self.hidden.lock()
+            self._hide(path)
+
+        PinWindow(self, lambda pin: chosen(pin), choose=True).present()
+
+    def _hide(self, path):
+        before = (list(self.files), self.index)
+        try:
+            dest = self.hidden.hide(path, self.pins, self.categories, self.recent)
+        except (GLib.Error, OSError) as e:
+            self.show_toast(f"Couldn’t move it: {getattr(e, 'message', None) or e}", 3500)
+            return
+        try:
+            Gtk.RecentManager.get_default().remove_item(Gio.File.new_for_path(path).get_uri())
+        except GLib.Error:
+            pass                          # (it wasn't in the desktop's recent files)
+        app = self.get_application()
+        for win in (app.windows if app is not None else [self]):
+            win._file_gone(path)
+        self.show_toast("Done", 4000, action=lambda: self._undo_hide(dest, path, before))
+
+    def _undo_hide(self, dest, path, before):
+        try:
+            back = self.hidden.restore(dest, self.pins, self.categories)
+        except (GLib.Error, OSError):
+            return
+        files, index = before
+        self.files = [back if p == path else p for p in files]
+        self.go_to(index)
+
+    def _file_gone(self, path):
+        """PATH left (moved out of sight): show the next one instead."""
+        if path not in self.files:
+            return
+        self.loader.invalidate(path)
+        current = self.current_path
+        idx = self.files.index(path)
+        self.files.remove(path)
+        if current != path:
+            self.index = self.files.index(current) if current in self.files else -1
+            self._update_ui()
+        elif self.files:
+            self.go_to(min(idx, len(self.files) - 1))
+        else:
+            self.index = -1
+            self.image = None
+            self.edited = None
+            self.canvas.show_message("No images in this folder")
+            self._update_ui()
+        if self.grid.get_visible():
+            self.grid.set_files(self.files, max(self.index, 0))
+
+    def show_hidden(self):
+        if self.collection == HIDDEN:
+            self._leave_hidden()
+            return
+        if not self.hidden.has_pin():
+            return                        # nothing to show (and nothing said)
+        if self.hidden.unlocked:
+            self._open_hidden()
+            return
+
+        def check(pin):
+            wait = self.hidden.wait()
+            if wait:
+                return f"Try again in {wait} s"
+            if not self.hidden.unlock(pin):
+                return "That’s not it"
+            self._open_hidden()
+            return None
+
+        PinWindow(self, check).present()
+
+    def _open_hidden(self):
+        paths = self.hidden.list()
+        if not paths:
+            self.hidden.lock()
+            self.show_toast("Nothing here", 1500)
+            return
+        if self.collection != HIDDEN:
+            self._before_hidden = (self.folder, list(self.files), self.current_path,
+                                   self.collection)
+        self.open_collection(paths, HIDDEN)
+
+    def _leave_hidden(self, restore=True):
+        """Lock, and (RESTORE) show what was there before."""
+        if self.collection != HIDDEN:
+            return
+        self.hidden.lock()
+        before, self._before_hidden = self._before_hidden, None
+        self.collection = None
+        if not restore:
+            return
+        folder, files, current, collection = before or (None, [], None, None)
+        if folder:
+            self.open_path(current if current and os.path.isfile(current) else folder)
+        elif collection and self.open_collection(files, collection, start=current):
+            pass
+        else:
+            self.files, self.index, self.image, self.edited = [], -1, None, None
+            self.canvas.show_message("Open an image with Ctrl+O, or drop one here")
+            self._update_ui()
+
+    def _put_back(self, path):
+        try:
+            back = self.hidden.restore(path, self.pins, self.categories)
+        except (GLib.Error, OSError) as e:
+            self.show_toast(f"Couldn’t put it back: {getattr(e, 'message', None) or e}", 3500)
+            return
+        self._file_gone(path)
+        self.show_toast(f"Put back in {os.path.basename(os.path.dirname(back))}", 2500)
+        if not self.files:
+            self._leave_hidden()
+
+    def _delete_hidden(self, path):
+        dialog = Gtk.AlertDialog(
+            message=f"Delete “{os.path.basename(path)}” for good?",
+            detail="It won’t go to the Trash, so it can’t be brought back.",
+            buttons=["Cancel", "Delete"], cancel_button=0, default_button=0, modal=True)
+
+        def done(d, res):
+            try:
+                if d.choose_finish(res) != 1 or path != self.current_path:
+                    return
+                self.hidden.delete(path)
+            except (GLib.Error, OSError):
+                return
+            self._file_gone(path)
+            self.show_toast("Deleted", 1500)
+            if not self.files:
+                self._leave_hidden()
+
+        dialog.choose(self, None, done)
 
     # ========================================================= dev helpers
 

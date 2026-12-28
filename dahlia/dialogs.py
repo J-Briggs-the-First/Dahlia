@@ -593,6 +593,73 @@ class CategoryNameWindow(Gtk.Window):
             self.close()
 
 
+class PinWindow(Gtk.Window):
+    """A plain PIN box. With CHOOSE it asks twice for a new PIN. DONE(pin)
+    returns why not (shown under the box), or None when it worked."""
+
+    def __init__(self, parent, done, choose=False):
+        super().__init__(transient_for=parent, modal=True,
+                         title="Choose a PIN" if choose else "Enter PIN",
+                         default_width=300, resizable=False)
+        self.add_css_class("dahlia-dialog")
+        _close_on_escape(self)
+        self._done, self._choose, self._first = done, choose, None
+        header = Gtk.HeaderBar(show_title_buttons=False)
+        cancel = Gtk.Button(label="Cancel")
+        cancel.connect("clicked", lambda *_: self.close())
+        self.ok = Gtk.Button(label="OK")
+        self.ok.add_css_class("suggested-action")
+        self.ok.connect("clicked", self._on_ok)
+        header.pack_start(cancel)
+        header.pack_end(self.ok)
+        self.set_titlebar(header)
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8, margin_top=18,
+                      margin_bottom=18, margin_start=18, margin_end=18)
+        self.entry = Gtk.PasswordEntry(activates_default=True)
+        self.entry.set_property("placeholder-text", "4 or more digits" if choose else "PIN")
+        self.entry.connect("changed", lambda *_: self._valid())
+        self.entry.connect("activate", self._on_ok)
+        self.note = Gtk.Label(xalign=0, wrap=True)
+        self.note.add_css_class("caption")
+        box.append(self.entry)
+        box.append(self.note)
+        self.set_child(box)
+        self.set_default_widget(self.ok)
+        self.ok.set_sensitive(False)
+        self.connect("map", lambda *_: GLib.idle_add(lambda: self.entry.grab_focus() and False))
+
+    def _valid(self):
+        text = self.entry.get_text()
+        ok = text.isdigit() and (len(text) >= 4 or not self._choose)
+        self.ok.set_sensitive(ok)
+        return ok
+
+    def _say(self, text, error=True):
+        self.note.set_label(text)
+        (self.note.add_css_class if error else self.note.remove_css_class)("error")
+
+    def _on_ok(self, *_):
+        if not self._valid():
+            return
+        pin = self.entry.get_text()
+        self.entry.set_text("")
+        if self._choose and self._first is None:
+            self._first = pin
+            self.set_title("Once more")
+            self._say("Type the same PIN again", error=False)
+            return
+        if self._choose and pin != self._first:
+            self._first = None
+            self.set_title("Choose a PIN")
+            self._say("Those weren’t the same. Start again")
+            return
+        why = self._done(pin)
+        if why:
+            self._say(why)
+        else:
+            self.close()
+
+
 # Keys that can't be changed: (keys, what they do). GTK accelerator syntax;
 # "mouse:" entries are plain text.
 FIXED_KEYS = [
@@ -1187,7 +1254,7 @@ class SettingsWindow(Gtk.Window):
                                     f"{n} image{'s' if n != 1 else ''} remembered.")
         self.clear_button.set_sensitive(n > 0)
 
-    # top bar (the GNOME Shell extension that install.sh adds)
+    # top bar (the GNOME Shell extension that install.sh or the .deb adds)
 
     @staticmethod
     def _shell_settings():
@@ -1198,8 +1265,9 @@ class SettingsWindow(Gtk.Window):
 
     def _update_topbar(self):
         shell = self._shell_settings()
-        installed = os.path.isdir(os.path.join(GLib.get_user_data_dir(), "gnome-shell",
-                                               "extensions", EXTENSION_UUID))
+        # your own copy (install.sh) or the whole computer's (the .deb)
+        installed = any(os.path.isdir(os.path.join(d, "gnome-shell", "extensions", EXTENSION_UUID))
+                        for d in [GLib.get_user_data_dir(), *GLib.get_system_data_dirs()])
         self._topbar_updating = True
         if shell is None:
             self.topbar_label.set_label("Needs the GNOME desktop.")

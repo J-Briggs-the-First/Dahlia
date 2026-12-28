@@ -40,6 +40,26 @@ To see the **top-bar icon**, restart GNOME once (see [Restart GNOME](#restart-gn
 | `./install.sh --no-topbar` | Install without the top-bar icon |
 | `./install.sh --uninstall` | Remove Dahlia (your stars, recent list and settings are kept) |
 
+### Install on another computer (.deb)
+
+Build a package here:
+
+```bash
+tools/package-deb.sh
+```
+
+Copy `dist/dahlia_<version>_all.deb` to the other computer and install it there. apt fetches
+what it needs:
+
+```bash
+sudo apt install ./dahlia_<version>_all.deb
+```
+
+It installs for everyone on that computer, and `sudo apt remove dahlia` takes it off again. For
+the top-bar icon, log out and in once, then turn it on in Dahlia's Settings ▸ Desktop. Don't use
+both this and `./install.sh` on one computer: your own copy would hide the package's. Your
+pictures, stars and settings are not in the package.
+
 **Needs:** Ubuntu 24.04 or another GNOME 45–48 desktop with GTK 4 (Ubuntu has it). The extra
 formats use tools Ubuntu usually has already; to make sure you have them all:
 
@@ -184,7 +204,8 @@ arrow keys and **Enter**, or click a thumbnail, to open one. **G** or **Esc** go
 
 ### Slideshows
 
-**F5** plays the folder. **View ▸ Slideshow of Starred** plays every starred image, wherever it
+**F5** plays the folder. The keyboard's media keys and the desktop's media controls work
+while it plays: play/pause, next and previous (stop ends it). **View ▸ Slideshow of Starred** plays every starred image, wherever it
 is, fullscreen. You can also start it from the dock icon's right-click menu. Set the speed in
 Settings.
 
@@ -713,7 +734,7 @@ bin/dahlia path/to/image.jpg
 |---|---|
 | `devkit.py doctor` | Check this machine has everything Dahlia needs |
 | `devkit.py run IMAGE` | Run Dahlia and restart it whenever you save a source file |
-| `devkit.py test` | 137 automated checks with real key presses, in an off-screen display |
+| `devkit.py test` | 154 automated checks with real key presses, in an off-screen display |
 | `devkit.py gallery` | Make `test-gallery/`: tricky test images (huge, tiny, rotated, broken…) |
 | `devkit.py formats` | One sample of every supported format (`--from PHOTO` to use your own) |
 | `devkit.py scenes [SCENE…]` | Render scenes off-screen: checks each loop is seamless and moves, saves frames (`--sheet FILE` makes a labelled contact sheet, `--cols N` tiles across) |

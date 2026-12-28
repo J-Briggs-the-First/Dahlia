@@ -18,6 +18,9 @@ from gi.repository import Gio, GLib
 FOLDER = "Dahlia Starred"
 PREFIX = "Dahlia "            # categories go to "Dahlia Memes" and so on
 MANIFEST = ".dahlia-sent.json"
+# the phone app's own storage, which the Gallery never looks in
+PHONE_APP = "io.github.J_Briggs_the_First.dahlia"
+APP_FOLDER = ("Android", "data", PHONE_APP, "files", "store")
 
 
 def _read_manifest(folder):
@@ -54,7 +57,7 @@ def _exists(file):
     return file.query_exists(None)
 
 
-def collect(pins, categories=None):
+def collect(pins, categories=None, hidden=None):
     """What to send, read now (on the main thread): [(album, [(path, date)])].
     The starred images go to "Dahlia Starred", each category you send to the
     phone to "Dahlia <its name>"; the date (when it was starred or put in the
@@ -65,6 +68,8 @@ def collect(pins, categories=None):
             if categories.on_phone(name):
                 sets.append((PREFIX + name, [(p, categories.added_at(p, name))
                                              for p in categories.images(name)]))
+    if hidden is not None and hidden.has_pin():
+        sets.append((None, hidden.items()))       # (None: the app's own storage)
     return sets
 
 
@@ -89,6 +94,9 @@ def send(sets, chosen, progress=None):
 
     wanted = set()
     for album, items in sets:
+        if album is None:
+            _send_private(chosen, items, result, tick)
+            continue
         if not items and album != FOLDER:
             continue
         wanted.add(album)
@@ -105,6 +113,37 @@ def send(sets, chosen, progress=None):
             except GLib.Error:
                 pass
     return result
+
+
+def _app_folder(chosen):
+    """The phone app's own folder (Android/data/…/files/store), found by
+    going up from CHOSEN to the phone's storage. None when it isn't a phone
+    or Dahlia hasn't been opened on it yet (its folder isn't there)."""
+    root = chosen
+    while root is not None:
+        app = root
+        for part in APP_FOLDER[:-1]:
+            app = app.get_child(part)
+        if _exists(app):
+            return app.get_child(APP_FOLDER[-1])
+        if _exists(root.get_child("Android")):
+            return None                  # the phone, but the app isn't on it
+        root = root.get_parent()
+    return None
+
+
+def _send_private(chosen, items, result, tick):
+    folder = _app_folder(chosen)
+    if folder is None:
+        return
+    private = {"copied": [], "unchanged": [], "removed": [], "failed": []}
+    _sync(folder, items, private, tick)
+    for key in private:                  # counted in the total, no album named
+        result[key] += private[key]
+    try:
+        folder.get_child(".nomedia").create(Gio.FileCreateFlags.NONE, None).close(None)
+    except GLib.Error:
+        pass
 
 
 def _sent_before(chosen):

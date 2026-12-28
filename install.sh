@@ -67,7 +67,9 @@ EOF
 }
 
 if [[ -n "$uninstall" ]]; then
-  rm -rf "$PREFIX" "$EXT_DIR"
+  # ($PREFIX/fluidity holds your own Fluidity scenes: it stays)
+  rm -rf "$PREFIX/bin" "$PREFIX/dahlia" "$PREFIX/data" "$PREFIX/app-id" "$EXT_DIR"
+  rmdir "$PREFIX" 2>/dev/null || true
   rm -f "$BIN/dahlia" "$MIME/packages/dahlia.xml"
   find "$ICONS" -name "application-x-dahlia-fluidity.*" -delete 2>/dev/null || true
   remove_entry "$OLD_ID"
@@ -96,8 +98,8 @@ if [[ "$OLD_ID" != "$APP_ID" ]] && command -v xdg-mime >/dev/null \
   was_default=1
 fi
 
-# Program files
-rm -rf "$PREFIX"
+# Program files (only ours: $PREFIX/fluidity holds your own Fluidity scenes)
+rm -rf "$PREFIX/bin" "$PREFIX/dahlia" "$PREFIX/data"
 mkdir -p "$PREFIX" "$BIN" "$APPS"
 cp -r "$SRC/dahlia" "$SRC/bin" "$PREFIX/"
 mkdir -p "$PREFIX/data"

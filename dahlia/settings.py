@@ -251,6 +251,11 @@ class RecentImages:
             self._items[new] = self._items.pop(old)
             self._changed()
 
+    def forget(self, path):
+        """Drop PATH from the list altogether."""
+        if self._items.pop(path, None) is not None:
+            self._changed()
+
     def count(self, path):
         return self._items.get(path, {}).get("count", 0)
 

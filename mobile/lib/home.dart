@@ -5,6 +5,7 @@ import 'package:photo_manager/photo_manager.dart';
 
 import 'album.dart';
 import 'categories.dart';
+import 'hidden.dart';
 import 'library.dart';
 import 'settings_page.dart';
 import 'store.dart';
@@ -97,15 +98,18 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
                   backgroundColor: const Color(0xF0000000),
                   surfaceTintColor: Colors.transparent,
                   titleSpacing: 16,
-                  title: Row(children: [
-                    ClipRRect(
-                      borderRadius: BorderRadius.circular(8),
-                      child: Image.asset('assets/icon.png', width: 30, height: 30),
-                    ),
-                    const SizedBox(width: 12),
-                    const Text('Dahlia',
-                        style: TextStyle(fontWeight: FontWeight.w600, letterSpacing: 0.2)),
-                  ]),
+                  title: GestureDetector(
+                    onLongPress: () => openPrivate(context), // (unlisted: see hidden.dart)
+                    child: Row(children: [
+                      ClipRRect(
+                        borderRadius: BorderRadius.circular(8),
+                        child: Image.asset('assets/icon.png', width: 30, height: 30),
+                      ),
+                      const SizedBox(width: 12),
+                      const Text('Dahlia',
+                          style: TextStyle(fontWeight: FontWeight.w600, letterSpacing: 0.2)),
+                    ]),
+                  ),
                   actions: [
                     IconButton(
                       icon: const Icon(Icons.settings_outlined),

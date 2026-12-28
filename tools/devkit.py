@@ -357,6 +357,7 @@ class Headless:
         if self.shell is not None:
             self._stop_shell()
         self.xvfb.terminate()
+        self.xvfb.wait(timeout=10)    # (the next test reuses its display number)
         self.log.close()
         shutil.rmtree(self.tmp, ignore_errors=True)
 
@@ -2149,6 +2150,189 @@ def _check_categories(check):
           albums == ["Dahlia Memes", "Dahlia Starred"], str(albums))
 
 
+
+def _check_explorer_resize(check):
+    """Dragging the Explorer's right edge really resizes it, both ways."""
+    from PIL import Image
+    folder = tempfile.mkdtemp(prefix="dahlia-grip-")
+    picture = os.path.join(folder, "a.png")
+    Image.new("RGB", (320, 200), (60, 120, 90)).save(picture)
+    with Headless(picture, settings={"explorer_open": True}) as h:
+        def edge(s):
+            return s.get("explorer_allocated", 0)
+
+        s = h.wait_for(lambda s: edge(s) > 240, 5, "the Explorer")
+        time.sleep(0.5)
+        for by in (120, -100):
+            before = edge(h.state())
+            x = before - 2                    # on the grip
+            h.mouse("mousemove", str(x), "450")
+            h.mouse("mousedown", "1")
+            for i in range(1, 11):
+                h.mouse("mousemove", str(x + by * i // 10), "450")
+                time.sleep(0.05)
+            h.mouse("mouseup", "1")
+            time.sleep(0.5)
+            h.key("i")                        # (writes the state afresh)
+            time.sleep(0.4)
+            s = h.state()
+            check(f"dragging the Explorer's edge by {by:+d} px resizes it by that much",
+                  abs(edge(s) - before - by) <= 8, f"{before} -> {edge(s)} {s['explorer_width']}")
+
+
+def _check_media_keys(check):
+    """Media keys run a slideshow through MPRIS, on a private D-Bus so your own
+    media controls are left alone."""
+    from PIL import Image
+    folder = tempfile.mkdtemp(prefix="dahlia-media-")
+    paths = [os.path.join(folder, f"{i}.png") for i in range(3)]
+    for i, path in enumerate(paths):
+        Image.new("RGB", (320, 200), (80 * i, 120, 90)).save(path)
+    conf = os.path.join(folder, "bus.conf")        # no services it could start
+    with open(conf, "w") as fh:
+        fh.write('<busconfig><type>session</type><listen>unix:tmpdir=/tmp</listen>'
+                 '<policy context="default"><allow send_destination="*"/>'
+                 '<allow own="*"/><allow eavesdrop="true"/></policy></busconfig>')
+    daemon = subprocess.Popen(["dbus-daemon", f"--config-file={conf}", "--nofork",
+                               "--print-address"], stdout=subprocess.PIPE, text=True)
+    before = os.environ.get("DBUS_SESSION_BUS_ADDRESS")
+    os.environ["DBUS_SESSION_BUS_ADDRESS"] = daemon.stdout.readline().strip()
+    try:
+        with Headless(paths[0], settings={"slideshow_seconds": 60}) as h:
+            name = "org.mpris.MediaPlayer2.dahlia" + h.env["DAHLIA_APP_ID_SUFFIX"]
+
+            def gdbus(method, *args, dest=name, path="/org/mpris/MediaPlayer2"):
+                return subprocess.run(
+                    ["gdbus", "call", "--session", "--dest", dest, "--object-path", path,
+                     "--method", method, *args], env=h.env, capture_output=True, text=True,
+                    timeout=10).stdout
+
+            def listed():
+                return name in gdbus("org.freedesktop.DBus.ListNames",
+                                     dest="org.freedesktop.DBus", path="/org/freedesktop/DBus")
+
+            def player(method):
+                gdbus("org.mpris.MediaPlayer2.Player." + method)
+                time.sleep(0.5)
+
+            def status():
+                return gdbus("org.freedesktop.DBus.Properties.Get",
+                             "org.mpris.MediaPlayer2.Player", "PlaybackStatus")
+
+            check("media controls don't list Dahlia until a slideshow starts", not listed())
+            h.key("F5")
+            h.wait_for(lambda s: s["slideshow"], 5, "the slideshow")
+            time.sleep(0.5)
+            check("…then they show it playing", listed() and "Playing" in status(), status())
+            player("Next")
+            h.wait_for(lambda s: s["loaded"] == paths[1], 5, "the next picture")
+            player("Previous")
+            h.wait_for(lambda s: s["loaded"] == paths[0], 5, "the previous picture")
+            check("next and previous step through it", h.state()["slideshow"])
+            player("PlayPause")
+            check("play/pause pauses it, and it stays listed",
+                  not h.state()["slideshow"] and "Paused" in status(), status())
+            player("PlayPause")
+            check("…and resumes it", h.state()["slideshow"] and "Playing" in status())
+            player("Stop")
+            check("stop ends it and takes it off the list",
+                  not h.state()["slideshow"] and not listed(), str(h.state()))
+    finally:
+        daemon.terminate()
+        daemon.wait(timeout=10)
+        if before is None:
+            del os.environ["DBUS_SESSION_BUS_ADDRESS"]
+        else:
+            os.environ["DBUS_SESSION_BUS_ADDRESS"] = before
+
+
+def _check_hidden(check):
+    """Out of sight: Ctrl+Alt+H moves a picture away (after choosing a PIN the
+    first time) and out of Starred; Ctrl+Shift+Alt+H asks for the PIN and shows
+    it; Ctrl+Alt+H there puts it back, starred again; Send to Phone puts the
+    hidden ones in the phone app's own folder, not in an album."""
+    from PIL import Image
+    folder = tempfile.mkdtemp(prefix="dahlia-out-")
+    for i in range(3):
+        Image.new("RGB", (320, 200), (60 * i, 120, 90)).save(os.path.join(folder, f"pic{i}.png"))
+    first = os.path.join(folder, "pic0.png")
+
+    def press(h, keys):
+        # real key presses to whatever has the keyboard, as a person would
+        subprocess.run(["xdotool", "key", keys], env=h.env, check=True)
+
+    def pin(h, title, digits):
+        end = time.time() + 5
+        while time.time() < end and not subprocess.run(
+                ["xdotool", "search", "--onlyvisible", "--name", f"^{title}$"],
+                env=h.env, capture_output=True, text=True).stdout.split():
+            time.sleep(0.1)
+        if time.time() >= end:
+            raise TimeoutError(f"no “{title}” box")
+        time.sleep(0.3)
+        subprocess.run(["xdotool", "type", "--delay", "40", digits], env=h.env, check=True)
+        press(h, "Return")
+        time.sleep(0.6)
+
+    with Headless(first, wm=True) as h:      # (a real window manager hands focus back)
+        h.wait_for(lambda s: s["loaded"] == first, 8, "first picture")
+        press(h, "s")
+        h.wait_for(lambda s: s.get("pinned"), 3, "star")
+        press(h, "ctrl+alt+h")
+        pin(h, "Choose a PIN", "2468")
+        pin(h, "Once more", "2468")
+        s = h.wait_for(lambda s: s["count"] == 2, 5, "the picture to go")
+        store = os.path.join(h.state_home, "dahlia", ".store")
+        check("Ctrl+Alt+H moves the picture out of its folder, after choosing a PIN",
+              not os.path.exists(first) and os.listdir(store).count("pic0.png") == 1
+              and s["path"].endswith("pic1.png"), f"{os.listdir(folder)} {s}")
+        with open(os.path.join(h.state_home, "dahlia", "pins.json")) as fh:
+            starred = list(json.load(fh)["images"])
+        check("…and out of Starred", first not in starred and not any(".store" in p for p in starred),
+              str(starred))
+        press(h, "ctrl+alt+shift+H")
+        pin(h, "Enter PIN", "1111")
+        time.sleep(0.3)
+        check("a wrong PIN shows nothing", h.state().get("collection") is None, str(h.state()))
+        press(h, "Escape")
+        time.sleep(0.4)
+        press(h, "ctrl+alt+shift+H")
+        pin(h, "Enter PIN", "2468")
+        s = h.wait_for(lambda s: s.get("collection") == "Hidden", 5, "the hidden pictures")
+        check("Ctrl+Shift+Alt+H and the PIN show them", s["count"] == 1
+              and s["path"].endswith("pic0.png") and ".store" in s["path"], str(s))
+        open_json = os.path.join(h.state_home, "dahlia", "open")
+        published = "".join(open(os.path.join(open_json, f)).read() for f in os.listdir(open_json)) \
+            if os.path.isdir(open_json) else ""
+        check("…and never tell the top bar what is open", ".store" not in published, published)
+        out = tempfile.mkdtemp(prefix="dahlia-phone-")
+        app_dir = os.path.join(out, "Android", "data", "io.github.J_Briggs_the_First.dahlia", "files")
+        os.makedirs(app_dir)
+        os.makedirs(os.path.join(out, "Pictures"))
+        h.cli("--send-starred", os.path.join(out, "Pictures"))
+        sent = sorted(os.listdir(os.path.join(app_dir, "store")))
+        albums = os.listdir(os.path.join(out, "Pictures"))
+        check("Send to Phone puts them in the phone app's own folder, in no album",
+              "pic0.png" in sent and ".nomedia" in sent and not any(
+                  "pic0" in f for a in albums for f in os.listdir(os.path.join(out, "Pictures", a))),
+              f"{sent} {albums}")
+        press(h, "ctrl+alt+h")
+        time.sleep(0.8)
+        s = h.state()
+        with open(os.path.join(h.state_home, "dahlia", "pins.json")) as fh:
+            starred = list(json.load(fh)["images"])
+        check("Ctrl+Alt+H there puts it back, starred again, and locks when none are left",
+              os.path.exists(first) and first in starred and s.get("collection") is None,
+              f"{os.listdir(folder)} {starred} {s}")
+        h.cli("--send-starred", os.path.join(out, "Pictures"))
+        check("…and the next Send takes it off the phone",
+              "pic0.png" not in os.listdir(os.path.join(app_dir, "store")),
+              str(os.listdir(os.path.join(app_dir, "store"))))
+        press(h, "ctrl+alt+shift+H")
+        pin(h, "Enter PIN", "2468")
+        time.sleep(0.4)
+        check("with nothing hidden it stays put", h.state().get("collection") is None, str(h.state()))
+
 def cmd_test(_args):
     gallery = os.path.join(tempfile.mkdtemp(prefix="dahlia-gallery-"), "gallery")
     with open(os.devnull, "w") as quiet:
@@ -2523,8 +2707,11 @@ def cmd_test(_args):
     _check_curated(check)
     _check_info_overlay(check)
     _check_explorer(check)
+    _check_explorer_resize(check)
     _check_shortcuts(check)
     _check_categories(check)
+    _check_hidden(check)
+    _check_media_keys(check)
     _check_app_icon(check)
     _check_fluidity(check, files[0])
     _check_studio(check)

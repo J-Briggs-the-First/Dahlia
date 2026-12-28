@@ -5,3 +5,4 @@ test-gallery/
 __pycache__/
 test-formats/
 fluidity-shots/
+dist/

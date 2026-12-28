@@ -3,6 +3,7 @@
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'hidden.dart';
 import 'home.dart';
 import 'store.dart';
 
@@ -15,6 +16,7 @@ Future<void> main() async {
     statusBarIconBrightness: Brightness.light,
   ));
   final store = await Store.load();
+  privateFolder(); // (makes the app's own folder, for the computer to send to)
   runApp(DahliaApp(store: store));
 }
 
