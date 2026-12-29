@@ -26,6 +26,7 @@ gi.require_version("Graphene", "1.0")
 from gi.repository import Graphene  # noqa: E402
 from gi.repository import Gdk, GdkPixbuf, Gio, GLib, GObject, Gtk, Pango  # noqa: E402
 
+from . import menus  # noqa: E402
 from .grid import make_thumbnail  # noqa: E402
 from .info import FORMAT_NAMES, _size  # noqa: E402
 from .loader import is_image_name, natural_key  # noqa: E402
@@ -213,12 +214,13 @@ class Explorer(Gtk.Revealer):
         "changed": (GObject.SignalFlags.RUN_FIRST, None, ()),   # folder, rows or highlight
     }
 
-    def __init__(self, settings, pins=None):
+    def __init__(self, settings, pins=None, categories=None):
         super().__init__(transition_type=Gtk.RevealerTransitionType.SLIDE_RIGHT,
                          transition_duration=200, halign=Gtk.Align.START,
                          hexpand=False)       # set, so the title's hexpand doesn't spread up
         self.settings = settings
         self.pins = pins
+        self.categories = categories
         self.folder = None
         self.current = None              # the picture the viewer shows
         self.error = None
@@ -1110,6 +1112,10 @@ class Explorer(Gtk.Revealer):
         else:
             item(top, "_Show", "explorer.open")
         menu.append_section(None, top)
+        if entry.is_dir and self.categories is not None and self.categories.names():
+            whole = Gio.Menu()
+            whole.append_submenu("Ca_tegories", menus.folder_menu(self.categories, entry.path))
+            menu.append_section(None, whole)
         more = Gio.Menu()
         item(more, "Show in _Files", "explorer.reveal")
         item(more, "Copy _Path", "explorer.copy")

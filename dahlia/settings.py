@@ -13,6 +13,8 @@ import gi
 gi.require_version("GLib", "2.0")
 from gi.repository import GLib  # noqa: E402
 
+from .loader import is_image_name, list_images  # noqa: E402
+
 CONFIG_DIR = os.path.join(GLib.get_user_config_dir(), "dahlia")
 STATE_DIR = os.path.join(
     os.environ.get("XDG_STATE_HOME") or os.path.join(GLib.get_home_dir(), ".local", "state"),
@@ -405,9 +407,11 @@ class PinnedImages:
 class Categories:
     """Your own groups of pictures: Memes, Family, and so on. A picture can be
     in several. Kept in ~/.local/state/dahlia/categories.json as
-    {"categories": [{"name", "phone"}], "images": {path: {name: added_at}}},
-    in the order you list them. "phone": False keeps a category off the phone
-    when you Send Starred to Phone."""
+    {"categories": [{"name", "phone", "folders", "left_out"}],
+    "images": {path: {name: added_at}}}, in the order you list them.
+    "phone": False keeps a category off the phone when you Send Starred to
+    Phone. "folders" are linked: whatever pictures are directly in them belong
+    to the category, except those you took out again ("left_out")."""
 
     STARTERS = ("Family", "Memes", "Sexy")     # a first list, yours to change
     RESERVED = ("starred",)                    # (the phone's Dahlia Starred album)
@@ -420,7 +424,10 @@ class Categories:
                 [{"name": n} for n in self.STARTERS]:
             if isinstance(c, dict) and isinstance(c.get("name"), str) \
                     and self.valid(c["name"], [x["name"] for x in self._cats]) is None:
-                self._cats.append({"name": c["name"].strip(), "phone": c.get("phone") is not False})
+                self._cats.append({
+                    "name": c["name"].strip(), "phone": c.get("phone") is not False,
+                    **{k: [x for x in c.get(k, []) if isinstance(x, str)]
+                       for k in ("folders", "left_out")}})
         names = {c["name"] for c in self._cats}
         self._images = {}          # path -> {name: added_at}
         for p, v in data.get("images", {}).items():
@@ -460,7 +467,8 @@ class Categories:
         """Add NAME to the end of the list; returns why not, or None."""
         why = self.valid(name, self.names())
         if why is None:
-            self._cats.append({"name": name.strip(), "phone": True})
+            self._cats.append({"name": name.strip(), "phone": True,
+                               "folders": [], "left_out": []})
             self._changed()
         return why
 
@@ -506,23 +514,50 @@ class Categories:
 
     # ---------------------------------------------------------- pictures
 
+    def _cat(self, name):
+        return next((c for c in self._cats if c["name"] == name), None)
+
     def of(self, path):
         """The categories PATH is in, in list order."""
-        cats = self._images.get(path, {})
-        return [n for n in self.names() if n in cats]
+        return [n for n in self.names() if self.has(path, n)]
+
+    def _from_folder(self, path, cat):
+        """Whether a folder linked to CAT holds PATH."""
+        base = os.path.basename(path)
+        return (os.path.dirname(path) in cat["folders"] and not base.startswith(".")
+                and is_image_name(base))
 
     def has(self, path, name):
-        return name in self._images.get(path, {})
+        if name in self._images.get(path, {}):
+            return True
+        cat = self._cat(name)
+        return (cat is not None and path not in cat["left_out"]
+                and self._from_folder(path, cat))
+
+    def _put(self, path, name, on):
+        """set() without saving."""
+        cat = self._cat(name)
+        if on:
+            if path in cat["left_out"]:
+                cat["left_out"].remove(path)
+            if not self._from_folder(path, cat):
+                self._images.setdefault(path, {})[name] = time.time()
+        else:
+            self._drop(path, name)
+            if self._from_folder(path, cat) and path not in cat["left_out"]:
+                cat["left_out"].append(path)
+
+    def _drop(self, path, name):
+        """Forget that PATH was put in NAME by itself."""
+        cats = self._images.get(path, {})
+        cats.pop(name, None)
+        if not cats:
+            self._images.pop(path, None)
 
     def set(self, path, name, on):
         if name not in self.names() or on == self.has(path, name):
             return
-        if on:
-            self._images.setdefault(path, {})[name] = time.time()
-        else:
-            del self._images[path][name]
-            if not self._images[path]:
-                del self._images[path]
+        self._put(path, name, on)
         self._changed()
 
     def toggle(self, path, name):
@@ -530,21 +565,102 @@ class Categories:
         return self.has(path, name)
 
     def added_at(self, path, name):
-        return self._images.get(path, {}).get(name, 0.0)
+        """When PATH was put in NAME; for a linked folder's, the file's date."""
+        when = self._images.get(path, {}).get(name)
+        if when is not None:
+            return when
+        try:
+            return os.path.getmtime(path) if self.has(path, name) else 0.0
+        except OSError:
+            return 0.0
 
     def images(self, name):
         """The pictures in NAME, newest first; missing files skipped."""
-        inside = [p for p, cats in self._images.items() if name in cats]
-        inside.sort(key=lambda p: -self._images[p][name])
-        return [p for p in inside if os.path.isfile(p)]
+        cat = self._cat(name)
+        if cat is None:
+            return []
+        inside = {p for p, cats in self._images.items() if name in cats}
+        for folder in cat["folders"]:
+            inside.update(p for p in list_images(folder) if p not in cat["left_out"])
+        inside = [p for p in inside if os.path.isfile(p)]
+        return sorted(inside, key=lambda p: (-self.added_at(p, name), p))
 
     def count(self, name):
         return len(self.images(name))
 
     def rename(self, old, new):
-        """A file was renamed: it stays in its categories."""
+        """A file was renamed: it stays in (and out of) its categories."""
+        out = [c for c in self._cats if old in c["left_out"]]
+        for c in out:
+            c["left_out"][c["left_out"].index(old)] = new
         if old in self._images:
             self._images[new] = self._images.pop(old)
+        elif not out:
+            return
+        self._changed()
+
+    # ----------------------------------------------------------- folders
+
+    def add_folder(self, folder, name):
+        """Put the pictures that are in FOLDER now in NAME, one by one (later
+        ones don't follow). Returns a function that undoes it, and how many."""
+        if name not in self.names():
+            return (lambda: None), 0
+        new = [p for p in list_images(folder) if not self.has(p, name)]
+        was_out = [p for p in new if p in self._cat(name)["left_out"]]
+        linked = folder in self._cat(name)["folders"]
+        # by themselves too, so they stay if a linked folder is unlinked
+        own = [p for p in list_images(folder) if name not in self._images.get(p, {})]
+        for p in own:
+            self._put(p, name, True)
+            if linked:
+                self._images.setdefault(p, {})[name] = time.time()
+        if own:
+            self._changed()
+
+        def undo():
+            if name not in self.names():
+                return
+            for p in own:
+                self._drop(p, name)
+            self._cat(name)["left_out"].extend(
+                p for p in was_out if p not in self._cat(name)["left_out"])
+            self._changed()
+
+        return undo, len(new)
+
+    def folders(self, name):
+        cat = self._cat(name)
+        return list(cat["folders"]) if cat else []
+
+    def set_linked(self, folder, name, on):
+        """Link FOLDER to NAME (all its pictures, now and later), or unlink it."""
+        cat = self._cat(name)
+        if cat is None or on == (folder in cat["folders"]):
+            return
+        if on:
+            cat["folders"].append(folder)
+        else:
+            cat["folders"].remove(folder)
+        cat["left_out"] = [p for p in cat["left_out"] if os.path.dirname(p) != folder]
+        self._changed()
+
+    # ------------------------------------------------- hiding (hidden.py)
+
+    def memberships(self, path):
+        """(what PATH was put in by itself {name: added_at}, what it was taken
+        out of), to put it back the same way."""
+        return (dict(self._images.get(path, {})),
+                [c["name"] for c in self._cats if path in c["left_out"]])
+
+    def forget(self, path):
+        """Remove every mention of PATH."""
+        found = self._images.pop(path, None) is not None
+        for c in self._cats:
+            if path in c["left_out"]:
+                c["left_out"].remove(path)
+                found = True
+        if found:
             self._changed()
 
     # ---------------------------------------------------------- listeners

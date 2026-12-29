@@ -163,3 +163,21 @@ def context_menu(shortcuts, path, image_format=None, starred=False, has_image=Tr
     section(("Move to Tras_h", "win.trash"))
     section(("_Properties", "win.image-properties"))
     return menu
+
+
+def folder_menu(categories, folder):
+    """A whole folder and the categories: copy what's in it now into one, or
+    link it, so what you add to it later is there too."""
+    menu, once, linked = Gio.Menu(), Gio.Menu(), Gio.Menu()
+    for name in categories.names():
+        label = name.replace("_", "__")
+        for section, text, action in (
+                (once, label, "win.folder-add"),
+                (linked, f"Unlink from {label}" if folder in categories.folders(name)
+                 else f"Link to {label}", "win.folder-link")):
+            it = Gio.MenuItem.new(text, None)
+            it.set_action_and_target_value(action, GLib.Variant("(ss)", (folder, name)))
+            section.append_item(it)
+    menu.append_section("Add its pictures to", once)
+    menu.append_section("Keep it linked", linked)
+    return menu

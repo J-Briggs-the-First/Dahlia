@@ -2246,6 +2246,64 @@ def _check_media_keys(check):
             os.environ["DBUS_SESSION_BUS_ADDRESS"] = before
 
 
+def _check_folders(check):
+    """Whole folders in categories: copied in once, or linked so that pictures
+    saved there later are in the category too."""
+    from PIL import Image
+    top = tempfile.mkdtemp(prefix="dahlia-folders-")
+    folder, sub = os.path.join(top, "Trip"), os.path.join(top, "Trip", "More")
+    os.makedirs(sub)
+
+    def picture(path):
+        Image.new("RGB", (320, 200), (90, 120, 60)).save(path)
+        return path
+
+    a, b = (picture(os.path.join(folder, n)) for n in ("a.png", "b.png"))
+    picture(os.path.join(sub, "deeper.png"))
+    with Headless(a) as h:
+        cats_file = os.path.join(h.state_home, "dahlia", "categories.json")
+        window = "/" + APP_ID.replace(".", "/") + \
+            h.env["DAHLIA_APP_ID_SUFFIX"].replace(".", "/") + "/window/1"
+
+        def act(action, name):
+            subprocess.run(
+                ["gdbus", "call", "--session", "--dest", APP_ID + h.env["DAHLIA_APP_ID_SUFFIX"],
+                 "--object-path", window, "--method", "org.gtk.Actions.Activate", action,
+                 f"[<('{folder}', '{name}')>]", "{}"], env=h.env, check=True,
+                capture_output=True, timeout=10)
+            time.sleep(0.6)
+
+        def saved():
+            with open(cats_file) as fh:
+                return json.load(fh)
+
+        act("folder-add", "Family")
+        inside = sorted(p for p, v in saved()["images"].items() if "Family" in v)
+        check("a folder's pictures can all be put in a category (not its subfolders')",
+              inside == [a, b], str(inside))
+        act("folder-link", "Memes")
+        s = h.wait_for(lambda s: "Memes" in s.get("categories", []), 3, "the link")
+        check("a linked folder's pictures are in the category", "Memes" in s["categories"])
+        c = picture(os.path.join(folder, "c.png"))
+        sys.path.insert(0, ROOT)
+        from dahlia.settings import Categories
+        check("…and so are pictures saved there later",
+              sorted(Categories(cats_file).images("Memes")) == [a, b, c],
+              str(Categories(cats_file).images("Memes")))
+        h.key("ctrl+2")
+        h.wait_for(lambda s: "Memes" not in s.get("categories", []), 3, "taking one out")
+        check("…and one taken out of it stays out",
+              sorted(Categories(cats_file).images("Memes")) == [b, c])
+        out = tempfile.mkdtemp(prefix="dahlia-phone-")
+        h.cli("--send-starred", out)
+        sent = sorted(n for n in os.listdir(os.path.join(out, "Dahlia Memes"))
+                      if n.endswith(".png"))
+        check("…and Send to Phone takes what is linked", sent == ["b.png", "c.png"], str(sent))
+        act("folder-link", "Memes")
+        check("unlinking takes them out again (the files stay)",
+              Categories(cats_file).images("Memes") == [] and os.path.exists(b))
+
+
 def _check_hidden(check):
     """Out of sight: Ctrl+Alt+H moves a picture away (after choosing a PIN the
     first time) and out of Starred; Ctrl+Shift+Alt+H asks for the PIN and shows
@@ -2711,6 +2769,7 @@ def cmd_test(_args):
     _check_shortcuts(check)
     _check_categories(check)
     _check_hidden(check)
+    _check_folders(check)
     _check_media_keys(check)
     _check_app_icon(check)
     _check_fluidity(check, files[0])

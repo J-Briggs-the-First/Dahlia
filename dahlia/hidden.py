@@ -122,11 +122,12 @@ class Hidden:
                 entry["keep"] = True
             pins.set(path, False)
         if categories is not None:
-            cats = {n: categories.added_at(path, n) for n in categories.of(path)}
+            cats, left_out = categories.memberships(path)
             if cats:
                 entry["categories"] = cats
-                for n in cats:
-                    categories.set(path, n, False)
+            if left_out:
+                entry["left_out"] = left_out
+            categories.forget(path)
         if recent is not None:
             recent.forget(path)
         forget_thumbnails(path)
@@ -154,6 +155,8 @@ class Hidden:
             for n, t in entry.get("categories", {}).items():
                 if n in categories.names():
                     categories.set(dest, n, True)
+            for n in entry.get("left_out", []):
+                categories.set(dest, n, False)
         return dest
 
     def delete(self, path):

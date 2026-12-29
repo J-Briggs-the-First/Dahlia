@@ -139,6 +139,11 @@ many more as you like. A picture can be in several.
 - **Image ▸ Categories** and the right-click menu tick the picture's categories; **New
   Category…** makes one and puts the picture straight in.
 - **Go ▸ Categories** looks through one, newest first, wherever its pictures are.
+- A whole folder: **Image ▸ Categories ▸ This Folder** (also in the right-click menu), or
+  right-click a folder in the [Explorer](#the-explorer). **Add its pictures to** copies in what
+  is there now. **Link to** keeps the folder and the category together, so pictures you save
+  there later are in it too (Settings ▸ Categories can link and unlink folders as well).
+  Subfolders aren't included. A picture you take out of a linked category stays out.
 - The [info overlay](#the-info-overlay) (**I**) names the picture's categories.
 - **Settings ▸ Categories** renames, reorders and removes them (the pictures stay where they
   are), and chooses which go to your phone.
@@ -734,7 +739,7 @@ bin/dahlia path/to/image.jpg
 |---|---|
 | `devkit.py doctor` | Check this machine has everything Dahlia needs |
 | `devkit.py run IMAGE` | Run Dahlia and restart it whenever you save a source file |
-| `devkit.py test` | 154 automated checks with real key presses, in an off-screen display |
+| `devkit.py test` | 160 automated checks with real key presses, in an off-screen display |
 | `devkit.py gallery` | Make `test-gallery/`: tricky test images (huge, tiny, rotated, broken…) |
 | `devkit.py formats` | One sample of every supported format (`--from PHOTO` to use your own) |
 | `devkit.py scenes [SCENE…]` | Render scenes off-screen: checks each loop is seamless and moves, saves frames (`--sheet FILE` makes a labelled contact sheet, `--cols N` tiles across) |

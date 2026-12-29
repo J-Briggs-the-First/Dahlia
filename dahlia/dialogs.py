@@ -1152,6 +1152,21 @@ class SettingsWindow(Gtk.Window):
         sub.add_css_class("dim-label")
         sub.add_css_class("caption")
         texts.append(sub)
+        home = GLib.get_home_dir()
+        for folder in cats.folders(name):
+            line = Gtk.Box(spacing=4)
+            shown = "~" + folder[len(home):] if folder.startswith(home + os.sep) else folder
+            line.append(Gtk.Image(icon_name="folder-symbolic"))
+            label = Gtk.Label(label=shown, xalign=0, ellipsize=Pango.EllipsizeMode.MIDDLE,
+                              max_width_chars=30, tooltip_text=folder)
+            label.add_css_class("caption")
+            line.append(label)
+            unlink = Gtk.Button(icon_name="window-close-symbolic",
+                                tooltip_text="Unlink this folder (the pictures stay)")
+            unlink.add_css_class("flat")
+            unlink.connect("clicked", lambda _b, f=folder: cats.set_linked(f, name, False))
+            line.append(unlink)
+            texts.append(line)
 
         controls = Gtk.Box(spacing=4, valign=Gtk.Align.CENTER)
 
@@ -1165,6 +1180,8 @@ class SettingsWindow(Gtk.Window):
 
         button("view-reveal-symbolic", "Look through them", lambda: self._show_category(name),
                count > 0)
+        button("folder-new-symbolic", "Link a folder: its pictures, now and later",
+               lambda: self._link_folder(name))
         button("go-up-symbolic", "Move up", lambda: cats.move_category(name, -1), n > 1)
         button("go-down-symbolic", "Move down", lambda: cats.move_category(name, 1), n < total)
         button("document-edit-symbolic", "Rename", lambda: CategoryNameWindow(
@@ -1182,6 +1199,19 @@ class SettingsWindow(Gtk.Window):
                         lambda: self._remove_category(name, count))
         remove.set_margin_start(8)
         return self._row_widget(texts, controls)
+
+    def _link_folder(self, name):
+        dialog = Gtk.FileDialog(title=f"Link a folder to {name}")
+
+        def chosen(d, res):
+            try:
+                folder = d.select_folder_finish(res).get_path()
+            except GLib.Error:
+                return                        # cancelled
+            if folder:
+                self.categories.set_linked(folder, name, True)
+
+        dialog.select_folder(self, None, chosen)
 
     def _show_category(self, name):
         win = self.get_transient_for()

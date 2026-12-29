@@ -215,7 +215,7 @@ class DahliaWindow(Gtk.ApplicationWindow):
         self.pull_tab.set_child(tab)
         self._track_hover(self.pull_tab)
         self.overlay.add_overlay(self.pull_tab)
-        self.explorer = Explorer(self.settings, self.pins)
+        self.explorer = Explorer(self.settings, self.pins, self.categories)
         self.explorer.connect("image-activated", lambda _e, p: self.open_from_explorer(p))
         self.explorer.connect("view-folder", lambda _e, p: self.open_path(p))
         self.explorer.connect("show-starred", lambda *_: self.activate_action("win.show-starred"))
@@ -734,18 +734,7 @@ class DahliaWindow(Gtk.ApplicationWindow):
             self._category_actions.append(f"category-{n}")
         self._update_category_states()
 
-        menu = self.categories_menu
-        menu.remove_all()
-        ticks = Gio.Menu()
-        for n, name in enumerate(names, 1):
-            ticks.append_item(menus.item(name.replace("_", "__"), f"win.category-{n}",
-                                         self.shortcuts))
-        if names:
-            menu.append_section(None, ticks)
-        more = Gio.Menu()
-        more.append("_New Category…", "win.new-category")
-        more.append("_Manage Categories…", "win.manage-categories")
-        menu.append_section(None, more)
+        self._fill_categories_menu()
 
         go = self.categories_go_menu
         go.remove_all()
@@ -761,6 +750,52 @@ class DahliaWindow(Gtk.ApplicationWindow):
         manage.append("_Manage Categories…", "win.manage-categories")
         go.append_section(None, manage)
 
+    def _menu_folder(self):
+        """The folder of the picture shown, for the menu (none when hidden)."""
+        path = self.current_path
+        if path is None or self.hidden.contains(path):
+            return None
+        return os.path.dirname(path)
+
+    def _fill_categories_menu(self):
+        names = self.categories.names()
+        menu = self.categories_menu
+        menu.remove_all()
+        ticks = Gio.Menu()
+        for n, name in enumerate(names, 1):
+            ticks.append_item(menus.item(name.replace("_", "__"), f"win.category-{n}",
+                                         self.shortcuts))
+        if names:
+            menu.append_section(None, ticks)
+        self._folder_in_menu = folder = self._menu_folder()
+        if names and folder:
+            whole = Gio.Menu()
+            whole.append_submenu("This _Folder", menus.folder_menu(self.categories, folder))
+            menu.append_section(None, whole)
+        more = Gio.Menu()
+        more.append("_New Category…", "win.new-category")
+        more.append("_Manage Categories…", "win.manage-categories")
+        menu.append_section(None, more)
+
+    def add_folder_to_category(self, folder, name):
+        if self.hidden.contains(os.path.join(folder, "x")):
+            return
+        undo, count = self.categories.add_folder(folder, name)
+        if not count:
+            self.show_toast(f"Nothing new to add to {name}", 1800)
+            return
+        self.show_toast(f"Added {count} {'picture' if count == 1 else 'pictures'} to {name}",
+                        6000, action=undo)
+
+    def toggle_folder_link(self, folder, name):
+        if self.hidden.contains(os.path.join(folder, "x")):
+            return
+        on = folder not in self.categories.folders(name)
+        self.categories.set_linked(folder, name, on)
+        title = os.path.basename(folder) or folder
+        self.show_toast(f"{title} linked to {name}" if on else f"{title} unlinked from {name}",
+                        2200)
+
     def _update_category_states(self):
         path = self.current_path
         names = self.categories.names()
@@ -769,6 +804,8 @@ class DahliaWindow(Gtk.ApplicationWindow):
             on = path is not None and n < len(names) and self.categories.has(path, names[n])
             action.set_state(GLib.Variant.new_boolean(on))
             action.set_enabled(path is not None and not self.hidden.contains(path))
+        if getattr(self, "_folder_in_menu", None) != self._menu_folder():
+            self._fill_categories_menu()
 
     def toggle_category(self, index):
         """Put the image shown in the INDEXth category, or take it out."""
@@ -993,6 +1030,11 @@ class DahliaWindow(Gtk.ApplicationWindow):
         show_category = Gio.SimpleAction.new("show-category", GLib.VariantType.new("s"))
         show_category.connect("activate", lambda _a, p: self.show_category(p.get_string()))
         self.add_action(show_category)
+        for name, fn in (("folder-add", self.add_folder_to_category),
+                         ("folder-link", self.toggle_folder_link)):
+            action = Gio.SimpleAction.new(name, GLib.VariantType.new("(ss)"))
+            action.connect("activate", lambda _a, p, fn=fn: fn(*p.unpack()))
+            self.add_action(action)
         open_curated = Gio.SimpleAction.new("open-curated", GLib.VariantType.new("s"))
         open_curated.connect("activate", self._on_open_curated)
         self.add_action(open_curated)
